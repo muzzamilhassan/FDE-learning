@@ -2,28 +2,25 @@
 Answers for 11_typing - try the questions first!
 """
 
-from dataclasses import dataclass
-
+from dataclasses import dataclass, field
 
 # ------------------------------------------------------------------
 # type_hints.py
 # ------------------------------------------------------------------
 
-# Q1: Prints `haha` then `9`. Hints are NOT enforced at runtime:
-#     repeat(3, 3) passes an int where str was declared, and 3 * 3
-#     evaluates to 9 without complaint. Only a static checker (mypy)
-#     flags it -- which is exactly why you run one.
+# Q1: haha then 9. Hints are not checked while the code runs --
+#     repeat(3, 3) passes ints where str was promised and still
+#     works, because 3 * 3 is just 9.
 
-# Q2: A return hint with bare parameters tells readers what comes out
-#     but not what must go in, so it cannot catch wrong arguments.
-#     Full signature:
+# Q2: The two parameters have no hints, so callers cannot tell what
+#     to pass. Full signature:
 #     def split_total(amount: float, people: int) -> float:
 
-# Q3: Working solution:
+# Q3:
 
 def average(numbers: list[float]) -> float:
     if not numbers:
-        return 0.0  # guard against ZeroDivisionError on []
+        return 0.0
     return sum(numbers) / len(numbers)
 
 
@@ -31,16 +28,14 @@ def average(numbers: list[float]) -> float:
 # dataclasses.py
 # ------------------------------------------------------------------
 
-# Q1: Prints `Point(x=2, y=0)` then `True`. y defaults to 0, so
-#     Point(2) fills it in automatically, and dataclass == compares
-#     field values -- both points hold x=2, y=0.
+# Q1: Point(x=2, y=0) then True. y fills from its default, and
+#     dataclass == compares field values.
 
-# Q2: A bare `= []` would share ONE list across every Cart instance,
-#     so dataclasses refuse it with:
-#     ValueError: mutable default <class 'list'> for field items is
-#     not allowed. Fix: items: list[str] = field(default_factory=list)
+# Q2: A plain `= []` default would be ONE shared list for every
+#     Cart, so Python refuses it with ValueError: mutable default
+#     <class 'list'> ... The fix: field(default_factory=list)
 
-# Q3: Working solution:
+# Q3:
 
 @dataclass
 class Book:
@@ -50,14 +45,15 @@ class Book:
     shelf: str = "to-read"
 
 
-def dataclass_demo() -> None:
-    b1 = Book("Fluent Python", "Luciano Ramalho", 790)
-    b2 = Book("Fluent Python", "Luciano Ramalho", 790)
-    print(b1)         # Book(title='Fluent Python', author='Luciano ...')
-    print(b1 == b2)   # True
-
-
 if __name__ == "__main__":
-    print("average of []     ->", average([]))
-    print("average of [2,4,6]->", average([2, 4, 6]))
-    dataclass_demo()
+    print("average []       ->", average([]))
+    print("average [2, 4, 6]->", average([2, 4, 6]))
+    book_a = Book("Fluent Python", "Luciano Ramalho", 790)
+    book_b = Book("Fluent Python", "Luciano Ramalho", 790)
+    print(book_a)
+    print("equal:", book_a == book_b)
+
+
+# ------------------------------------------------------------------
+# Run: python answers/11_typing.py
+# ------------------------------------------------------------------

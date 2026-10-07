@@ -4,33 +4,25 @@ Answers for 10_async - try the questions first!
 
 import asyncio
 
-
 # ------------------------------------------------------------------
 # basic_async.py
 # ------------------------------------------------------------------
 
-# Q1: Output order is strictly sequential:
-#         weather: starting
-#         weather: done
-#         Got: weather data
-#     Why: `await fetch_data(...)` runs that coroutine to completion
-#     before the next line of main() executes, and only one coroutine
-#     exists -- async does not mean parallel by itself.
+# Q1: "hi!" does NOT print. Calling an async function only builds a
+#     coroutine -- Python warns it "was never awaited". `await` is
+#     what runs it.
 
-# Q2: Calling fetch_data("wind") without `await` only CREATES a
-#     coroutine object; the body never runs. Python prints
-#     "RuntimeWarning: coroutine 'fetch_data' was never awaited" and
-#     the variable holds a coroutine, not the data. Fix:
-#     `result = await fetch_data("wind")`.
+# Q2: time.sleep blocks the ENTIRE loop: nothing else can run during
+#     it. Inside async code wait with `await asyncio.sleep(1)`.
 
-# Q3: Working solution:
+# Q3:
 
-async def greet(name: str) -> str:
-    await asyncio.sleep(0.2)  # pretend short wait
+async def greet(name):
+    await asyncio.sleep(0.2)     # pretend short wait
     return f"Hi, {name}!"
 
 
-async def basic_main() -> None:
+async def basic_main():
     print(await greet("Sam"))
 
 
@@ -38,23 +30,20 @@ async def basic_main() -> None:
 # concurrent_tasks.py
 # ------------------------------------------------------------------
 
-# Q1: "finished" order: cat.png (0.1s), bird.png (0.3s), dog.png
-#     (0.4s) -- shortest sleep wins. But the results list keeps
-#     ARGUMENT order: [dog, cat, bird]. Total ~0.4s: the slowest
-#     task, because all three slept at the same time.
+# Q1: ['task 1 done', 'task 2 done'] -- gather returns results in
+#     the order you passed the jobs in, not the finishing order.
 
-# Q2: Without `await`, gather() is never run, so printing shows the
-#     coroutine object itself, no downloads happen, and Python warns
-#     it was never awaited. Fix: `results = await asyncio.gather(...)`.
+# Q2: A coroutine object like <coroutine ...>, not a list: nothing
+#     ran at all. The fix is one word -- `await` in front.
 
-# Q3: Working solution:
+# Q3:
 
-async def fetch(page: str) -> str:
+async def fetch(page):
     await asyncio.sleep(0.2)
     return f"{page} fetched"
 
 
-async def concurrent_main() -> None:
+async def concurrent_main():
     results = await asyncio.gather(fetch("a"), fetch("b"), fetch("c"))
     print(results)
 
@@ -62,3 +51,8 @@ async def concurrent_main() -> None:
 if __name__ == "__main__":
     asyncio.run(basic_main())
     asyncio.run(concurrent_main())
+
+
+# ------------------------------------------------------------------
+# Run: python answers/10_async.py
+# ------------------------------------------------------------------

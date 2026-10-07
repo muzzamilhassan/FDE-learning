@@ -1,37 +1,37 @@
-"""
+"""TOPIC: Type Hints
 =====================================================================
-TOPIC: Type Hints
-=====================================================================
-
 SCENARIO
 --------
-A new teammate joins your project and calls get_price(item_id).
-Is item_id an int, a string code, or either? Type hints let you
-write the answer directly in the signature: editors autocomplete
-correctly, and checkers like mypy catch mistakes before the code
-ever runs.
+A teammate calls your get_price function. Is the input a number, a
+code string, or either? Type hints let you write the answer right
+in the code, so editors autocomplete correctly and tools catch
+mistakes before the program even runs.
 
 TOPIC
 -----
-- Annotate variables (`count: int = 0`) and functions
-  (`def fee(amount: float) -> str`); `-> str` is the return type.
-- `X | Y` is a union: "either type". `X | None` marks a value that
-  may be missing.
-- Containers take arguments too: list[str], dict[str, int],
-  tuple[int, int].
-- Hints are NOT enforced at runtime -- Python ignores them while
-  executing. They pay off in editors, docs, and static checkers.
-- Hinted parameters still work like normal parameters: defaults,
-  keyword arguments, everything unchanged.
+- A hint says what type a value should be: `count: int = 0` for a
+  variable, `def fee(amount: float) -> str` for a function.
+- `X | None` means "X, or nothing". `X | Y` means "either one".
+- Containers take a type too: list[str], dict[str, int].
+- Gotcha: Python does NOT check hints while running -- wrong types
+  still run. Checkers like mypy catch them before you run.
 
 QUESTIONS
 ---------
-Q1. Predict the output of the snippet in the questions section.
-Q2. Concept check: `def split_total(amount, people) -> float:` has a
-    return hint but bare parameters. Why is that half-useful, and
-    what should the full signature be?
-Q3. Write `average(numbers: list[float]) -> float` returning 0.0 for
-    an empty list, else the mean. Test on [] and [2, 4, 6].
+Q1. (predict)
+        def repeat(text: str, times: int = 2) -> str:
+            return text * times
+
+        print(repeat("ha"))
+        print(repeat(3, 3))
+    What two lines print, and why does the second one work at all?
+Q2. (bug spot)
+        def split_total(amount, people) -> float:
+            return amount / people
+    What is missing from this signature? Write the full one.
+Q3. (write code) Write average(numbers: list[float]) -> float that
+    returns 0.0 for an empty list, otherwise the mean. Try it on
+    [] and [2, 4, 6].
 
 Run: python 11_typing/type_hints.py
 Answers: answers/11_typing.py
@@ -39,45 +39,41 @@ Answers: answers/11_typing.py
 """
 
 # ------------------------------------------------------------------
-# TOPIC EXAMPLES
+# EXAMPLES
 # ------------------------------------------------------------------
 
-def format_id(user_id: int | str) -> str:
-    # Union hint: the caller may pass either an int or a str.
-    return f"ID-{user_id}"
+# A hint after a name says what should live in it.
+price: float = 9.99
+title: str = "NumPy basics"
+print(title, price)
 
 
-def find_email(directory: dict[str, str], name: str) -> str | None:
-    # dict[str, str]: keys are str, values are str.
-    # str | None: the name might be missing -- say so up front.
-    return directory.get(name)
+# Functions: one type per input, -> type for the return.
+def fee(amount: float) -> str:
+    return f"fee = {amount / 10}"
 
 
-def scale(values: list[float], factor: float) -> list[float]:
-    return [v * factor for v in values]
+print(fee(50.0))
 
 
-print(format_id(101))                          # ID-101
-print(format_id("admin"))                      # ID-admin
-print(find_email({"ana": "a@x.com"}, "ana"))   # a@x.com
-print(find_email({}, "bob"))                   # None
-print(scale([1.0, 2.5], 2.0))                  # [2.0, 5.0]
+# `X | None`: the result might be missing -- say so up front.
+# dict[str, str] means: str keys, str values.
+def find_email(book: dict[str, str], name: str) -> str | None:
+    return book.get(name)
 
-# Hints do not gatekeep at runtime -- Python happily assigns this:
+
+emails = {"ana": "ana@mail.com"}
+print(find_email(book=emails, name="ana"))    # ana@mail.com
+print(find_email(book=emails, name="sam"))    # None
+
+
+# Containers take a type too: this one takes a list of ints.
+def total(counts: list[int]) -> int:
+    return sum(counts)
+
+
+print(total([2, 4, 6]))
+
+# Hints are not enforced -- Python runs this wrong-typed line anyway.
 age: int = "not a number"
-print("age was assigned anyway:", age)
-
-
-# ------------------------------------------------------------------
-# QUESTIONS - try them yourself, then check answers/11_typing.py
-# ------------------------------------------------------------------
-# Q1: What does this print, and why?
-#     def repeat(text: str, times: int = 2) -> str:
-#         return text * times
-#     print(repeat("ha"))
-#     print(repeat(3, 3))
-# Q2: A teammate wrote `def split_total(amount, people) -> float:`.
-#     Why is a return hint alone not enough, and what does the full
-#     signature look like?
-# Q3: Write average(numbers: list[float]) -> float that returns 0.0
-#     for an empty list, otherwise the mean. Test it on [] and [2,4,6].
+print("assigned anyway:", age)

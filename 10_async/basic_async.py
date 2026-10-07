@@ -1,33 +1,34 @@
-"""
+"""TOPIC: Async Basics (async / await)
 =====================================================================
-TOPIC: Async Basics (async / await)
-=====================================================================
-
 SCENARIO
 --------
-You are building a small weather app that fetches live forecasts.
-Each fetch takes a moment, and while waiting you do not want the
-whole program frozen. Python's asyncio lets a single thread juggle
-many waiting jobs by *pausing* (awaiting) instead of blocking.
+Your weather app fetches forecasts, and each fetch takes a moment.
+You do not want the whole app frozen while it waits. Async lets a
+task pause ("await") so other work can happen in the meantime.
 
 TOPIC
 -----
-- `async def` defines a coroutine function. Calling it only CREATES
-  a coroutine object -- nothing inside runs until you await it.
-- `await` pauses the coroutine until the awaited thing finishes,
-  freeing the event loop to run other work in the meantime.
-- The event loop drives coroutines: `asyncio.run(main())` starts a
-  loop, runs main() to completion, then closes the loop.
-- Only `await` inside `async def`. Plain `time.sleep` blocks the
-  entire loop -- use `asyncio.sleep` for non-blocking waits.
+- `async def` defines a coroutine: a job that can pause.
+- Calling it does NOT run it. `await` is what runs it.
+- asyncio.run(main()) is the on switch: it runs main() to the end.
+- Gotcha: time.sleep blocks everything. Inside async code, wait
+  with `await asyncio.sleep`.
 
 QUESTIONS
 ---------
-Q1. Predict the output: order of the demo's printed lines, and why.
-Q2. Spot the bug: a teammate calls `fetch_data("wind")` with no
-    `await` inside another async function. What happens?
-Q3. Write an async `greet(name)` that sleeps 0.2s then returns
-    f"Hi, {name}!", plus a main() that prints it via asyncio.run.
+Q1. (predict)
+        async def say_hi():
+            print("hi!")
+        say_hi()
+    Does "hi!" print? What does Python do instead?
+Q2. (bug spot)
+        async def wait_a_bit():
+            time.sleep(1)
+            print("done")
+    What is wrong here, and what is the async-friendly fix?
+Q3. (write code) Write an async greet(name) that sleeps 0.2
+    seconds, then returns f"Hi, {name}!". Add a main() that awaits
+    it, and start everything with asyncio.run.
 
 Run: python 10_async/basic_async.py
 Answers: answers/10_async.py
@@ -36,40 +37,28 @@ Answers: answers/10_async.py
 
 import asyncio
 
-
 # ------------------------------------------------------------------
-# TOPIC EXAMPLES
+# EXAMPLES
 # ------------------------------------------------------------------
 
-async def fetch_data(label: str) -> str:
-    # asyncio.sleep is a NON-blocking wait: while this coroutine
-    # pauses, the event loop is free to run other coroutines.
+# Step 1: `async def` makes a coroutine -- a job that can pause.
+async def fetch(label):
     print(f"{label}: starting")
-    await asyncio.sleep(0.3)
+    await asyncio.sleep(0.3)      # a pause, not a frozen block
     print(f"{label}: done")
     return f"{label} data"
 
 
-async def main() -> None:
-    # Calling fetch_data("weather") alone builds a coroutine object.
-    # `await` is what actually runs it through to completion.
-    result = await fetch_data("weather")
+# Step 2: asyncio.run(main()) is how async code gets started.
+async def main():
+    # Calling fetch only BUILDS a job. Nothing has printed yet.
+    job = fetch("wind")
+    print("built a:", type(job))
+
+    # `await` finally runs the job, pause included.
+    result = await job
     print("Got:", result)
 
 
-# asyncio.run creates the event loop, runs main(), closes the loop.
 if __name__ == "__main__":
     asyncio.run(main())
-
-
-# ------------------------------------------------------------------
-# QUESTIONS - try them yourself, then check answers/10_async.py
-# ------------------------------------------------------------------
-# Q1: In what order does the demo print its lines? Explain why the
-#     output is fully sequential even though the code is async.
-# Q2: A teammate wrote `fetch_data("wind")` with no `await` inside an
-#     async function and stored it in a variable. What do they get,
-#     and what warning does Python print?
-# Q3: Write an async function greet(name) that sleeps 0.2 seconds and
-#     returns f"Hi, {name}!", plus an async main() that prints it,
-#     launched with asyncio.run.

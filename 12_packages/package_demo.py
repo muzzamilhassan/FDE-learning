@@ -1,88 +1,77 @@
-r"""
+"""TOPIC: Virtual Environments, pip, and Packages
 =====================================================================
-TOPIC: Virtual Environments, pip, and Packages
-=====================================================================
-
 SCENARIO
 --------
-You download a side project that needs an older library version,
-while your main project needs the newest one. Installing both into
-the same Python would break something. A virtual environment gives
-each project its own private set of installed libraries.
+You download a side project that needs an older library, while your
+main project needs the newest one. A virtual environment gives each
+project its own private libraries. And a package? Just a folder of
+Python files you can import -- the demo below builds one.
 
 TOPIC
 -----
-- A venv is a self-contained folder with its own interpreter link
-  and its own installed packages.
-- Create one per project:  python -m venv .venv
-- Activate it, so installs go to .venv instead of global Python:
-    Windows PowerShell:  .\.venv\Scripts\Activate.ps1
-    macOS / Linux:       source .venv/bin/activate
-- Install a library:      pip install requests
-- Snapshot and restore versions:
-    pip freeze > requirements.txt
-    pip install -r requirements.txt
-- Leave with `deactivate`. Name it .venv and never commit it to git.
-- Second half of the topic: a PACKAGE is a folder of modules with an
-  __init__.py inside -- see the runnable demo below.
+- A venv is a private set of libraries for one project. Create it
+  with `python -m venv .venv`, then activate it in your terminal.
+- pip installs into it: `pip install requests`. `pip freeze >
+  requirements.txt` saves versions for later.
+- A package is a folder of modules with an __init__.py inside.
+- Gotcha: ModuleNotFoundError usually means the library went into a
+  different Python than the one running your script.
 
 QUESTIONS
 ---------
-Q1. Your script raises ModuleNotFoundError for 'requests' although
-    you installed it yesterday. Give the two most likely causes.
-Q2. A teammate sends you their requirements.txt. Which commands
-    recreate their exact environment from scratch?
-Q3. In the demo below, what does __init__.py do, and why can we
-    call textutils.shout(...) without importing cleaner.py directly?
+Q1. (predict) You installed requests yesterday, but today your
+    script prints ModuleNotFoundError: requests. Name the two most
+    likely causes.
+Q2. (bug spot)
+        # textutils/__init__.py is empty,
+        # cleaner.py defines shout
+        import textutils
+        print(textutils.shout("hi"))
+    Why does this crash, and what are the two ways to fix it?
+Q3. (write code) Write the terminal commands that take a brand-new
+    machine to a working project: create a venv, activate it (pick
+    your system), and install from requirements.txt.
 
 Run: python 12_packages/package_demo.py
 Answers: answers/12_packages.py
 =====================================================================
 """
 
-# The commands above belong in your terminal -- this file only
-# DEMONSTRATES the package half of the topic, with no installs.
-
 import shutil
 import sys
 import tempfile
 from pathlib import Path
 
-
 # ------------------------------------------------------------------
-# TOPIC EXAMPLES: build a real mini-package, then import it
+# EXAMPLES
 # ------------------------------------------------------------------
 
+# The venv and pip commands live in your terminal. This demo BUILDS
+# a real mini-package with no installs, so you can see what one is.
+
+# Step 1: make a throwaway folder to build the package in.
 demo_dir = Path(tempfile.mkdtemp(prefix="pkg_demo_"))
+
+# Step 2: a package is just a folder. Create one called textutils.
 pkg_dir = demo_dir / "textutils"
 pkg_dir.mkdir()
 
-# __init__.py marks the folder as a package. It runs on import and
-# often re-exports names, so users get short, stable imports.
-(pkg_dir / "__init__.py").write_text(
-    "from textutils.cleaner import shout\n",
-    encoding="utf-8",
-)
-(pkg_dir / "cleaner.py").write_text(
-    "def shout(text: str) -> str:\n    return text.upper() + '!'\n",
-    encoding="utf-8",
-)
+# Step 3: __init__.py marks the folder as a package. It re-exports
+# shout, so users can call textutils.shout directly.
+init_code = "from textutils.cleaner import shout\n"
+(pkg_dir / "__init__.py").write_text(init_code, encoding="utf-8")
 
-sys.path.insert(0, str(demo_dir))  # pretend demo_dir is importable
-import textutils                   # runs __init__.py, which loads shout
+# Step 4: any .py file inside the folder becomes a module.
+cleaner_code = '''def shout(text):
+    return text.upper() + "!"
+'''
+(pkg_dir / "cleaner.py").write_text(cleaner_code, encoding="utf-8")
 
-print("Interpreter  :", sys.executable)  # which Python is running me?
-print("Package demo :", textutils.shout("packages are folders"))
+# Step 5: let Python search the demo folder too, then import.
+sys.path.insert(0, str(demo_dir))
+import textutils
 
-shutil.rmtree(demo_dir)            # tidy up the demo files
+print("shout says:", textutils.shout("packages are folders"))
 
-
-# ------------------------------------------------------------------
-# QUESTIONS - try them yourself, then check answers/12_packages.py
-# ------------------------------------------------------------------
-# Q1: You get ModuleNotFoundError for 'requests' even though you
-#     installed it yesterday. Give the two most likely causes.
-# Q2: A teammate emails you their requirements.txt. Which commands
-#     recreate their environment from scratch?
-# Q3: Look at the demo above: what does __init__.py do, and why does
-#     textutils.shout(...) work without importing cleaner.py?
+# Step 6: delete the throwaway folder.
+shutil.rmtree(demo_dir)

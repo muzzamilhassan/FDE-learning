@@ -1,41 +1,40 @@
-"""
+"""TOPIC: NumPy Math: Whole-Array Arithmetic
 =====================================================================
-TOPIC: NumPy Math - Vectorization, Broadcasting, and Dot Products
-=====================================================================
-
 SCENARIO
 --------
-Time to compute a model's output. A single neuron calculates
-z = w.x + b from a feature vector, and a real layer repeats that
-for thousands of samples at once. Doing that with Python loops is
-painfully slow; NumPy applies math to whole arrays in one shot.
+A single "neuron" in a model computes one number from a list of
+inputs: multiply each input by its weight, add them up, add a bias.
+NumPy does that for one sample or a thousand with the same line of
+code -- no loops.
 
 TOPIC
 -----
-- Arithmetic (+ - * / **) works ELEMENTWISE: shapes must match, or
-  one side must be broadcastable (see below).
-- Loops over arrays are slow; whole-array expressions are vectorized
-  and run in compiled code -- often 10-100x faster.
-- Broadcasting stretches sizes of 1 to match: array + scalar, or a
-  (3, 1) column plus a (1, 4) row gives a (3, 4) result.
-- Aggregations take an axis: axis=0 collapses ROWS (one result per
-  column), axis=1 collapses COLUMNS (one result per row).
-- w @ x is the dot product: multiply pairwise, then sum -- exactly
-  what a neuron does with its weights and inputs.
-- A plain np.mean returns np.nan if ANY value is nan; use
-  np.nanmean / np.nansum to skip missing values.
+- + - * / work elementwise: each cell meets its matching cell, with
+  no loop -- much faster than going one by one in Python.
+- weights @ values multiplies pairwise, then adds up: exactly what
+  a neuron does with its weights and inputs.
+- Broadcasting stretches a size-1 side to fit (array + 5; a column
+  + a row fills a grid). Aggregations take an axis: axis=0 gives
+  one number per column, axis=1 one per row.
+- Gotcha: one np.nan poisons the whole mean -- np.nanmean skips
+  the holes instead.
 
 QUESTIONS
 ---------
-Q1. Predict the printed matrix and its shape:
-    np.arange(3).reshape(3, 1) + np.arange(3)
-Q2. Spot the bug: np.mean(daily_sales) prints nan on real data
-    with one missing value. Why, and what is the fix?
-Q3. Write code: for weights w = [0.4, -0.2, 0.7], bias b = 0.1 and
-    the (4, 3) matrix X from array_basics, compute every sample's
-    neuron output z = X @ w + b, then apply ReLU (max(z, 0)).
-Q4. Predict both results for a (2, 3) array X:
-    X.sum(axis=0) and X.sum(axis=1).
+Q1. (predict)
+        left = np.arange(3).reshape(3, 1)
+        right = np.arange(3)
+        print(left + right)
+    What matrix prints, and what shape is it?
+Q2. (bug spot)
+        sales = np.array([120.0, np.nan, 90.0, 140.0])
+        print(np.mean(sales))
+    This prints nan on real data with one missing day. Why, and
+    which function fixes it?
+Q3. (write code) With weights = np.array([0.4, -0.2, 0.7]) and
+    bias = 0.1, use the houses matrix from array_basics to compute
+    every house's neuron output: houses @ weights + bias. Then
+    apply ReLU with np.maximum(outputs, 0).
 
 Run: python 13_numpy/array_math.py
 Answers: answers/13_numpy.py
@@ -47,79 +46,50 @@ import time
 import numpy as np
 
 # ------------------------------------------------------------------
-# TOPIC EXAMPLES
+# EXAMPLES
 # ------------------------------------------------------------------
 
-# Elementwise: the operation hits every cell, no loop needed.
+# Elementwise: each price meets its own quantity.
 prices = np.array([10.0, 20.0, 30.0])
 quantities = np.array([2, 1, 4])
-print("totals :", prices * quantities)        # [20. 20. 120.]
+print("totals:", prices * quantities)
 
-# Vectorized vs loop: the SAME 100k-element job, two styles.
+# The same job two ways: double every number, then add one.
 big = np.arange(100_000, dtype=np.float64)
 start = time.perf_counter()
-slow = [x * 2 + 1 for x in big]               # Python loop
-loop_time = time.perf_counter() - start
+slow = [value * 2 + 1 for value in big]        # Python loop
+loop_ms = (time.perf_counter() - start) * 1000
 start = time.perf_counter()
-fast = big * 2 + 1                            # one array expression
-vec_time = time.perf_counter() - start
-print(f"loop {loop_time * 1000:.1f} ms vs vectorized "
-      f"{vec_time * 1000:.2f} ms "
-      f"(~{loop_time / max(vec_time, 1e-9):.0f}x faster)")
-print("both give the same result:", np.array_equal(slow, fast))
+fast = big * 2 + 1                             # one array line
+array_ms = (time.perf_counter() - start) * 1000
+print(f"loop: {loop_ms:.1f} ms | array: {array_ms:.2f} ms")
+print("same result:", np.array_equal(slow, fast))
 
-# Broadcasting: a scalar reaches every cell...
-print("shifted:", prices + 5)                 # each price + 5
-# ...and a (3, 1) column + a (1, 3) row stretch both to (3, 3).
-col = np.array([[10], [20], [30]])            # shape (3, 1)
-row = np.array([1, 2, 3])                     # shape (3,)
-print("col + row:\n", col + row)              # cell (i, j) = col_i + row_j
+# A single number reaches every cell.
+print("prices + 5:", prices + 5)
 
-# Classic AI use: normalize features so each column has mean 0.
-X = np.array([[850.0, 2.0, 15.0],
-              [1200.0, 3.0, 8.0],
-              [950.0, 2.0, 40.0]])
-print("column means:", X.mean(axis=0))        # one mean per FEATURE
-print("centered:\n", X - X.mean(axis=0))      # subtracted per column
+# A (3, 1) column + a (3,) row stretch each other to (3, 3).
+column = np.array([[10], [20], [30]])
+row = np.array([1, 2, 3])
+print("column + row:\n", column + row)
 
-# axis=0 collapses rows -> per-column stats; axis=1 -> per-row stats.
-print("sum axis=0:", X.sum(axis=0))           # one total per feature
-print("sum axis=1:", X.sum(axis=1))           # one total per sample
-print("max axis=0:", X.max(axis=0), "| max axis=1:", X.max(axis=1))
+# axis=0 collapses DOWN the rows (one number per column),
+# axis=1 goes ACROSS (one number per row).
+small = np.array([[1, 2, 3],
+                  [4, 5, 6]])
+print("sum axis=0:", small.sum(axis=0))
+print("sum axis=1:", small.sum(axis=1))
+print("mean axis=0:", small.mean(axis=0))
 
-# The dot product w @ x multiplies pairwise and sums -- exactly what
-# a neuron does with its weights and inputs. Raw features are huge,
-# so z is huge too; models normalize inputs first (see above).
-w = np.array([0.5, -1.0, 2.0])
-b = 0.1
-z = w @ X[0] + b                              # one sample -> one output
-print("z for sample 0:", round(z, 2))
+# The dot product: multiply pairwise, then add up. That is exactly
+# what a neuron does to one sample.
+weights = np.array([0.5, -1.0, 2.0])
+bias = 0.1
+first_house = np.array([850.0, 2.0, 15.0])
+output = weights @ first_house + bias
+print("neuron output:", round(output, 2))
 
-# @ also works on a whole batch: (3 samples, 3 features) @
-# (3 features, 2 neurons) -> (3 samples, 2 neurons), in one line.
-W = np.array([[0.5, -1.0], [-1.0, 0.5], [2.0, 1.0]])
-print("all samples x 2 neurons:\n", X @ W + b)
-
-# Real data has holes: one nan poisons a normal aggregation.
+# Missing data: one nan poisons a normal mean.
 sales = np.array([120.0, np.nan, 90.0, 140.0])
-print("mean   :", np.mean(sales))             # nan -- nan infects it
-print("nanmean:", np.nanmean(sales))          # skips the missing day
-
-# ------------------------------------------------------------------
-# QUESTIONS - try them yourself, then check answers/13_numpy.py
-# ------------------------------------------------------------------
-# Q1: Predict the printed matrix AND its shape, and explain how the
-#     two operands were stretched:
-#     print(np.arange(3).reshape(3, 1) + np.arange(3))
-#
-# Q2: np.mean(daily_sales) prints nan because one day is np.nan.
-#     Why does one missing value ruin the whole mean, and which
-#     function fixes it?
-#
-# Q3: Write code: with w = np.array([0.4, -0.2, 0.7]), b = 0.1, and
-#     a (4, 3) feature matrix X, compute every sample's neuron
-#     output z = X @ w + b, then apply ReLU: np.maximum(z, 0).
-#
-# Q4: Predict both outputs for X = [[1, 2, 3], [4, 5, 6]]:
-#     X.sum(axis=0) and X.sum(axis=1). Which axis gives one number
-#     per feature?
+print("mean   :", np.mean(sales))
+print("nanmean:", np.nanmean(sales))

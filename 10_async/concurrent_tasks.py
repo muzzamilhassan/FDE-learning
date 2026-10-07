@@ -1,36 +1,39 @@
-"""
+"""TOPIC: Running Tasks at the Same Time (asyncio.gather)
 =====================================================================
-TOPIC: Running Tasks Concurrently (asyncio.gather)
-=====================================================================
-
 SCENARIO
 --------
-Your gallery app downloads three images. Fetching them one by one
-takes the SUM of all three delays; starting them together only takes
-as long as the SLOWEST one. asyncio.gather launches several
-coroutines at once and collects every result for you.
+Your gallery app downloads three pictures. Downloading them one by
+one takes all three waits added together. Starting them together
+only takes as long as the SLOWEST one -- gather does that for you.
 
 TOPIC
 -----
-- `await asyncio.gather(a(), b(), c())` runs the coroutines
-  concurrently and waits until ALL of them finish.
-- Results come back in the ORDER you passed the coroutines in --
-  NOT the order they happened to finish.
-- Total time is roughly the slowest task, not the sum of all waits
-  (true whenever the work is mostly waiting, not computing).
-- gather wraps each coroutine in a Task and starts it as soon as the
-  loop gets control (at the first `await` inside any of them).
-- Forgetting `await` on gather is the classic bug: you get an
-  unawaited coroutine object instead of the results list.
+- `await asyncio.gather(a(), b(), c())` starts all the jobs at the
+  same time and waits until every one has finished.
+- Results come back in the order you passed the jobs in, not the
+  order they finished.
+- Total time is the slowest job, not the sum of all the waits.
+- Gotcha: gather needs `await` in front of it. Without it, nothing
+  runs and you are holding an unstarted job, not results.
 
 QUESTIONS
 ---------
-Q1. Predict the demo: which download finishes first, which result is
-    listed first, and roughly how long does the run take?
-Q2. Spot the bug: `results = asyncio.gather(d1, d2)` with no `await`,
-    then `print(results)`. What is printed and why?
-Q3. Write async `fetch(page)` that sleeps 0.2s then returns
-    f"{page} fetched", and use gather on "a", "b", "c" in main().
+Q1. (predict)
+        async def task(number):
+            await asyncio.sleep(0.1)
+            return f"task {number} done"
+
+        results = await asyncio.gather(task(1), task(2))
+        print(results)
+    What list prints?
+Q2. (bug spot)
+        results = asyncio.gather(task(1), task(2))
+        print(results)
+    (no `await`!) What prints instead of the results, and what one
+    word fixes it?
+Q3. (write code) Write an async fetch(page) that sleeps 0.2 seconds
+    and returns f"{page} fetched". Use gather on "a", "b", "c" in
+    main() and print the results list.
 
 Run: python 10_async/concurrent_tasks.py
 Answers: answers/10_async.py
@@ -40,21 +43,21 @@ Answers: answers/10_async.py
 import asyncio
 import time
 
-
 # ------------------------------------------------------------------
-# TOPIC EXAMPLES
+# EXAMPLES
 # ------------------------------------------------------------------
 
-async def download(name: str, seconds: float) -> str:
-    await asyncio.sleep(seconds)  # pretend network wait
+# Step 1: a fake download -- wait a bit, report, return a result.
+async def download(name, seconds):
+    await asyncio.sleep(seconds)
     print(f"  finished: {name}")
     return f"{name} ok"
 
 
-async def main() -> None:
+# Step 2: start all three at once, wait for every one to finish.
+async def main():
     start = time.perf_counter()
-    # All three start together. cat.png sleeps least so it finishes
-    # first -- yet it still lands in position 2 of the results.
+    # cat.png finishes first, yet keeps its first place in the list.
     results = await asyncio.gather(
         download("dog.png", 0.4),
         download("cat.png", 0.1),
@@ -62,21 +65,8 @@ async def main() -> None:
     )
     elapsed = time.perf_counter() - start
     print("Results:", results)
-    print(f"Total: {elapsed:.2f}s (slowest task, not the 0.8s sum)")
+    print(f"Total: {elapsed:.2f}s -- the slowest wait, not 0.8s")
 
 
 if __name__ == "__main__":
     asyncio.run(main())
-
-
-# ------------------------------------------------------------------
-# QUESTIONS - try them yourself, then check answers/10_async.py
-# ------------------------------------------------------------------
-# Q1: Which download prints "finished" first? Which result is FIRST in
-#     the results list? Roughly how long does the whole demo take?
-# Q2: A teammate wrote `results = asyncio.gather(a(), b())` inside an
-#     async function and printed results with no `await`. What do they
-#     see, and what is the fix?
-# Q3: Write async fetch(page: str) that sleeps 0.2s and returns
-#     f"{page} fetched". In main(), gather it over "a", "b", "c" and
-#     print the results list.
