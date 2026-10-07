@@ -1,29 +1,33 @@
-"""
+"""TOPIC: Comprehensions
 =====================================================================
-TOPIC: Comprehensions
-=====================================================================
-
 SCENARIO
 --------
 You are adding search to a notes app. Incoming tags arrive messy:
 duplicates, stray whitespace, mixed case. Comprehensions let you
-build the clean list, the lookup dict, and the unique-letter set in
-one readable line each - no temp lists, no four-line loops.
+build the clean list, the lookup dict, and the unique-letter set
+in one readable line each.
 
 TOPIC
 -----
-Syntax: [expression for item in iterable if condition].
-The `if` filters; the expression transforms - each part is optional.
-Dicts: {k: v for ...}. Sets: {x for ...} (dedupes, unordered).
-Rule of thumb: two loops or tangled conditions? A plain for-loop
-is usually easier to read.
+- [expression for item in items] builds a list in one line.
+- An if at the end filters: keep only the matching items.
+- {key: value for ...} builds a dict; {value for ...} builds a
+  set (duplicates collapse).
+- Gotcha: [name.upper for name in names] forgets the () - you
+  collect methods instead of text.
 
 QUESTIONS
 ---------
-Q1. Predict the output of the odd-squares comprehension.
-Q2. Spot the bug: why is the "uppercased" list full of weird objects?
-Q3. Write ONE dict comprehension keeping only passing scores.
-Q4. Predict the set comprehension output - and explain its catch.
+Q1. (predict) What does this print?
+      nums = [1, 2, 3, 4, 5]
+      print([num * num for num in nums if num % 2 == 1])
+Q2. (bug spot) The result holds method objects, not text. Why?
+    What one character fixes it?
+      names = ["ada", "bo"]
+      caps = [name.upper for name in names]
+Q3. (write code) scores = [("ada", 90), ("bo", 55), ("cy", 72)].
+    Write ONE dict comprehension that keeps only the names
+    scoring 60 or more: {"ada": 90, "cy": 72}.
 
 Run: python 04_functions/comprehensions.py
 Answers: answers/04_functions.py
@@ -31,53 +35,33 @@ Answers: answers/04_functions.py
 """
 
 # ------------------------------------------------------------------
-# TOPIC EXAMPLES
+# EXAMPLES
 # ------------------------------------------------------------------
 
 tags = ["  tech ", "NEWS", "tech", "  ", "fun"]
 
-# Transform: the expression on the left runs for every item.
-clean = [t.strip().lower() for t in tags]
-print(clean)                       # ['tech', 'news', 'tech', '', 'fun']
+# Transform: the expression on the left runs for every item
+clean = [tag.strip().lower() for tag in tags]
+print(clean)                   # ['tech', 'news', 'tech', '', 'fun']
 
-# Filter: the trailing `if` decides what gets kept.
-kept = [t for t in clean if t]     # '' is falsy, so blanks drop out
-print(kept)                        # ['tech', 'news', 'tech', 'fun']
+# Filter: the trailing if decides what gets kept
+kept = [tag for tag in clean if tag]    # '' is falsy, so it drops
+print(kept)                    # ['tech', 'news', 'tech', 'fun']
 
-# Transform + filter together in a single line.
-short = [t.upper() for t in kept if len(t) <= 4]
-print(short)                       # ['TECH', 'NEWS', 'TECH', 'FUN']
+# Transform + filter together in a single line
+short = [tag.upper() for tag in kept if len(tag) <= 4]
+print(short)                   # ['TECH', 'NEWS', 'TECH', 'FUN']
 
-# Dict comprehension: build key -> value pairs in one pass.
+# Dict comprehension: build key -> value pairs in one pass
 prices = {"pen": 3, "bag": 25, "cup": 9}
-with_tax = {item: round(price * 1.2, 2) for item, price in prices.items()}
-print(with_tax)                    # {'pen': 3.6, 'bag': 30.0, 'cup': 10.8}
+with_tax = {item: round(cost * 1.2, 2) for item, cost in prices.items()}
+print(with_tax)                # {'pen': 3.6, 'bag': 30.0, 'cup': 10.8}
 
-# Set comprehension: like a list comp, but duplicates collapse.
-letters = {t[0] for t in kept}
-print(letters)                     # {'t', 'n', 'f'} (any print order)
+# Set comprehension: like a list comp, but duplicates collapse
+letters = {tag[0] for tag in kept}
+print(letters)                 # {'t', 'n', 'f'} (any print order)
 
-# Borderline: two `for`s in one comp is legal but getting dense.
+# Two `for`s in one comprehension is legal but getting dense
 matrix = [[1, 2], [3, 4]]
-flat = [n for row in matrix for n in row]
-print(flat)                        # [1, 2, 3, 4]
-
-# ------------------------------------------------------------------
-# QUESTIONS - try them yourself, then check answers/04_functions.py
-# ------------------------------------------------------------------
-# Q1: Predict the output:
-#     nums = [1, 2, 3, 4, 5]
-#     print([n * n for n in nums if n % 2 == 1])
-#
-# Q2: Spot the bug - the result holds method objects, not text. Why?
-#     What one character fixes it?
-#     names = ["ada", "bo"]
-#     caps = [n.upper for n in names]
-#
-# Q3: Given scores = [("ada", 90), ("bo", 55), ("cy", 72)], write ONE
-#     dict comprehension producing {"ada": 90, "cy": 72} - names
-#     scoring 60 or more.
-#
-# Q4: Predict the output, then explain why the order is not guaranteed:
-#     words = ["ant", "bee", "ape", "bee"]
-#     print({w[0] for w in words})
+flat = [num for row in matrix for num in row]
+print(flat)                    # [1, 2, 3, 4] - a plain loop is clearer

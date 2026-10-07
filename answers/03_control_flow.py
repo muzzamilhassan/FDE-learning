@@ -6,16 +6,15 @@ Answers for 03_control_flow - try the questions first!
 # conditions.py
 # ------------------------------------------------------------------
 
-# Q1: Output is "True Hot".
-# Why: 10 < 25 < 30 is a True chained comparison, and temp > 20
-# picks the "Hot" branch of the conditional expression.
+# Q1: "True Hot". 10 < 25 < 30 is a True chained comparison, and
+#     temp > 20 picks the "Hot" branch of the conditional.
 temp = 25
 label = "Hot" if temp > 20 else "Cold"
-print(10 < temp < 30, label)       # True Hot
+print(10 < temp < 30, label)   # True Hot
 
-# Q2: Bug: conditions are checked top to bottom, and 95 is >= 60,
-# so the first branch wins and the elif is never reached.
-# Why it works after the fix: put the most specific condition first.
+# Q2: Conditions are checked top to bottom, and 95 is >= 60, so
+#     the first branch wins and the elif is never reached. Put
+#     the most specific check first.
 score = 95
 if score >= 90:
     grade = "Distinction"
@@ -23,112 +22,92 @@ elif score >= 60:
     grade = "Pass"
 else:
     grade = "Fail"
-print(grade)                       # Distinction
+print(grade)                   # Distinction
 
 # Q3: A conditional expression returns the value in one line.
-# Why: "0 if total >= 50 else 4.99" reads as the whole pricing rule.
 def shipping_cost(total):
     return 0 if total >= 50 else 4.99
 
-print(shipping_cost(75), shipping_cost(30))   # 0 4.99
+print(shipping_cost(75), shipping_cost(30))    # 0 4.99
 
 # ------------------------------------------------------------------
 # truthy_falsy.py
 # ------------------------------------------------------------------
 
-# Q1: Output is "True True False False".
-# Why: "0" is a non-empty string and [0] is a non-empty list (both
-# truthy); "" and set() are empty (both falsy).
+# Q1: "True True False False". "0" is a non-empty string and [0]
+#     a non-empty list (both truthy); "" and set() are empty.
 print(bool("0"), bool([0]), bool(""), bool(set()))
 
-# Q2: Falsy: 0.0, {}, None.
-# Why: "False" is a non-empty string and [""] is a non-empty list,
-# so both are truthy despite looking like "nothing".
-for value in ["False", 0.0, [""], {}, None]:
-    print(repr(value), bool(value))
-
-# Q3: Bug: 0 is a falsy value, so "if items_left:" treats a real
-# zero as "nothing to show" and skips the print.
-# Why the fix works: "is not None" asks "do we have a value at all".
+# Q2: 0 is a falsy value, so the if treats a real zero as
+#     "nothing to show". Use `is not None` when zero matters.
 items_left = 0
 if items_left is not None:
-    print(f"{items_left} items left")          # 0 items left
+    print(f"{items_left} items left")    # 0 items left
 
-# Q4: An empty cart is falsy, so truthiness replaces a length check.
-# Why: "if cart:" is True only when the cart has at least one item.
+# Q3: An empty cart is falsy, so truthiness replaces a length
+#     check: `if cart:` is True only when there is an item.
 def first_item(cart):
     if cart:
         return cart[0]
     return "Cart is empty"
 
-print(first_item(["apple"]))       # apple
-print(first_item([]))              # Cart is empty
+print(first_item(["apple"]))   # apple
+print(first_item([]))          # Cart is empty
 
 # ------------------------------------------------------------------
 # loops.py
 # ------------------------------------------------------------------
 
-# Q1: Output is "7".
-# Why: range(1, 5) gives 1, 2, 3, 4; continue skips 3, so
-# 1 + 2 + 4 = 7.
+# Q1: 7. range(1, 5) gives 1, 2, 3, 4; continue skips 3, so
+#     1 + 2 + 4 = 7.
 total = 0
-for n in range(1, 5):
-    if n == 3:
+for num in range(1, 5):
+    if num == 3:
         continue
-    total += n
-print(total)                       # 7
+    total += num
+print(total)                   # 7
 
-# Q2: Bug: nothing inside the loop ever decreases count, so
-# "count > 0" stays True forever (an infinite loop).
-# Why the fix works: each pass moves the condition toward False.
+# Q2: Nothing inside the loop ever decreases count, so
+#     "count > 0" stays True forever. Subtract 1 each round.
 count = 3
 while count > 0:
     print(count)
-    count -= 1                     # the missing line
+    count -= 1                 # the missing line
 
-# Q3: enumerate hands you the position and the dish together.
-# Why: start=1 makes the numbering human-friendly (menus start at 1).
+# Q3: enumerate hands you the position and the dish together;
+#     start=1 makes the numbering human-friendly.
 dishes = ["Pizza", "Salad", "Soup"]
 for number, dish in enumerate(dishes, start=1):
     print(f"{number}. {dish}")
-
-# Q4: range(5, 0, -1) produces 5 4 3 2 1.
-# Why: it starts at 5, steps down by 1, and stops before reaching 0.
-print(list(range(5, 0, -1)))       # [5, 4, 3, 2, 1]
 
 # ------------------------------------------------------------------
 # match.py
 # ------------------------------------------------------------------
 
-# Q1: Output is "small medium large".
-# Why: 2 matches the or-pattern; 5 fails it but passes the guard
-# n <= 6; 9 matches nothing except the wildcard.
-def size(n):
-    match n:
+# Q1: "small medium large". 2 matches the or-pattern; 5 fails it
+#     but passes the guard <= 6; 9 only fits the wildcard.
+def size(value):
+    match value:
         case 1 | 2 | 3:
             return "small"
-        case n if n <= 6:
+        case checked if checked <= 6:
             return "medium"
         case _:
             return "large"
 
-print(size(2), size(5), size(9))   # small medium large
+print(size(2), size(5), size(9))    # small medium large
 
-# Q2: Bug: "case OFF:" is a capture pattern -- a bare name matches
-# ANY value, so the case grabs the first command and never compares.
-# Why the fix works: a dotted name (attribute access) is treated as
-# a value to compare against, so the match behaves as intended.
-class Commands:
-    OFF = "off"
-
+# Q2: "case OFF:" is a capture pattern - a bare name matches ANY
+#     value and binds it, so it never compares with OFF. Compare
+#     inside a guard instead.
+OFF = "off"
 command = "off"
 match command:
-    case Commands.OFF:             # dotted name -> real comparison
-        print("Powering down")     # prints now
+    case checked if checked == OFF:    # guard compares for real
+        print("Powering down")         # prints now
 
-# Q3: The wildcard case _ is the catch-all for unknown commands.
-# Why: match always picks the first matching case, so specific
-# commands are handled above and everything else falls through.
+# Q3: The wildcard case _ is the catch-all for unknown commands;
+#     match always picks the first matching case.
 def respond(command):
     match command:
         case "start":
@@ -138,18 +117,10 @@ def respond(command):
         case _:
             return "Unknown command"
 
-print(respond("start"))            # Running
-print(respond("stop"))             # Stopped
-print(respond("dance"))            # Unknown command
+print(respond("start"))        # Running
+print(respond("stop"))         # Stopped
+print(respond("dance"))        # Unknown command
 
-# Q4: A bare name like "case mode:" is a capture pattern: it binds
-# the matched value to that name and therefore matches everything.
-# Why: only dotted names (Mode.OFF) or literals compare; to compare
-# with a plain variable, use a guard such as "case m if m == mode:".
-mode = "dark"
-for candidate in ("dark", "light"):
-    match candidate:
-        case m if m == mode:       # guard compares, no capture trap
-            print(f"{candidate} is the active mode")
-        case _:
-            print(f"{candidate} is not active")
+# ------------------------------------------------------------------
+# Run: python answers/03_control_flow.py
+# ------------------------------------------------------------------

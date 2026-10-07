@@ -1,90 +1,72 @@
-"""
+"""TOPIC: Unpacking
 =====================================================================
-TOPIC: Unpacking - Splitting and Spreading Values
-=====================================================================
-
 SCENARIO
 --------
 Your app stores settings rows like ("theme", "dark"), merges user
 overrides into defaults, and passes a whole list of values into a
-function in one call. Unpacking splits collections into variables -
-and spreads them back out - in a single clean line.
+function in one call. Unpacking splits values apart and spreads
+them back out in one clean line.
 
 TOPIC
 -----
-- Assignment: x, y = point pulls items straight into variables.
-- A star catches "everything left": first, *rest = items.
-- Underscore marks a value you are ignoring: a, _, c = items.
-- ** in a dict literal merges: {**base, **extra} (extra wins).
-- At CALL time: fn(*my_list) spreads items as positional args;
-  fn(**my_dict) spreads pairs as keyword arguments.
+- low, high = point pulls the values straight into variables.
+- A star catches everything left: first, *rest = items.
+- {**defaults, **extra} merges dicts - later keys win.
+- At call time * spreads a list into arguments; ** spreads a
+  dict into keyword arguments.
 
 QUESTIONS
 ---------
-Q1. Predict: a, *b, c = [1, 2, 3, 4, 5] then print(b)
-Q2. Spot the bug: first, second = [1, 2, 3]
-Q3. Predict: {**base, **user} when user = {"quality": "high"}
-Q4. Write code: define report(*names, **details) printing each name
-    then each key/value, and call it using * and ** spreads.
+Q1. (predict) What does this print?
+      first, *middle, last = [1, 2, 3, 4, 5]
+      print(middle)
+Q2. (bug spot) first, second = [1, 2, 3] crashes. Which error
+    is it, and name one way to fix it.
+Q3. (write code) Write add(first_num, second_num, third_num)
+    that returns the sum, then call it by spreading
+    values = [5, 10, 15] with * and print the result.
 
 Run: python 02_collections/unpacking.py
 Answers: answers/02_collections.py
+=====================================================================
 """
 
 # ------------------------------------------------------------------
-# TOPIC EXAMPLES
+# EXAMPLES
 # ------------------------------------------------------------------
 
-# 1) Unpack a tuple or list into variables - the counts must match.
+# Unpack a tuple or list into variables - the counts must match
 point = (10, 20)
-x, y = point
-print(f"x={x}, y={y}")
+low_num, high_num = point
+print(low_num, high_num)       # 10 20
 
-# 2) A star catches "everything left"; _ receives but ignores a value.
+# A star catches "everything left"
 first, *rest = [1, 2, 3, 4]
-print("first:", first, "- rest:", rest)
+print(first, rest)             # 1 [2, 3, 4]
 
 first, *middle, last = [1, 2, 3, 4, 5]
-print("middle:", middle)
+print(middle)                  # [2, 3, 4]
 
-name, _, city = ("Ada", 37, "London")
-print(f"{name} lives in {city}")
+# Underscore receives a value you are ignoring
+person_name, _, city = ("Ada", 37, "London")
+print(person_name, city)       # Ada London
 
-# 3) ** merges dictionaries inside a literal - later keys win.
+# ** merges dicts inside a literal - later keys win
 defaults = {"theme": "light", "lang": "en"}
 overrides = {"theme": "dark"}
 config = {**defaults, **overrides}
-print("Merged config:", config)
+print(config)                  # {'theme': 'dark', 'lang': 'en'}
 
-# 4) * spreads a list into separate positional arguments.
-def add(a, b, c):
-    return a + b + c
+# * spreads a list into separate positional arguments
+def add(first_num, second_num, third_num):
+    return first_num + second_num + third_num
 
 values = [5, 10, 15]
-print("add(*values):", add(*values))    # same as add(5, 10, 15)
+print(add(*values))            # 30 - same as add(5, 10, 15)
 
-# 5) ** spreads a dict into keyword arguments.
+# ** spreads a dict into keyword arguments
 def greet(name, greeting):
     return f"{greeting}, {name}!"
 
 info = {"name": "Ada", "greeting": "Hello"}
-print(greet(**info))
-
-# ------------------------------------------------------------------
-# QUESTIONS - try them yourself, then check answers/02_collections.py
-# ------------------------------------------------------------------
-# Q1: Predict the output:
-#     a, *b, c = [1, 2, 3, 4, 5]
-#     print(b)
-#
-# Q2: This line crashes. Which error, and name two ways to fix it?
-#     first, second = [1, 2, 3]
-#
-# Q3: Predict the output:
-#     base = {"volume": 5, "quality": "low"}
-#     user = {"quality": "high"}
-#     print({**base, **user})
-#
-# Q4: Write code: define report(*names, **details) that prints each
-#     name, then each key/value in details. Call it with
-#     report(*["Ana", "Raj"], topic="sets", level=1).
+print(greet(**info))           # Hello, Ada!
