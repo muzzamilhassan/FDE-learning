@@ -1,90 +1,95 @@
-"""
+"""TOPIC: Decorators
 =====================================================================
-TOPIC: Decorators
-=====================================================================
-
 SCENARIO
 --------
-You keep copy-pasting the same "started / finished" log lines into a
-dozen functions. A decorator lets you write that logging once and bolt
-it onto any function with a single @ line.
+You keep copy-pasting the same "started / finished" log lines into
+a dozen functions. A decorator lets you write that logging once
+and bolt it onto any function with a single @ line.
 
 TOPIC
 -----
-A decorator is a function that takes a function and returns a new one.
-@my_decorator above `def` is shorthand for: func = my_decorator(func).
-The inner wrapper(*args, **kwargs) passes any arguments straight through.
-Always return the result inside the wrapper, and return the wrapper.
-@functools.wraps(func) keeps the original name and docstring.
-Gotcha: the decorator itself runs once, at definition time.
+- A decorator is a function that takes a function and returns a
+  new function to replace it.
+- @log_call above a def is shorthand for: add = log_call(add).
+- The replacement (wrapper) takes *args, **kwargs, calls the
+  original, and returns its result.
+- Gotcha: if the wrapper forgets to return the result, every
+  caller gets None.
 
 QUESTIONS
 ---------
-Q1. Predict the output: a decorator that upper-cases a return value.
-Q2. Concept check: what does @tag_star mean without the @ symbol?
-Q3. Spot the bug: a decorated function that returns None.
-Q4. Write code: a count_calls decorator that reports the call count.
+Q1. (predict) What does this print?
+        def shout(func):
+            def wrapper():
+                return func().upper()
+            return wrapper
+        @shout
+        def greet():
+            return "hello"
+        print(greet())
+
+Q2. (bug spot) get_price() prints None instead of 20. Why?
+        def double(func):
+            def wrapper(*args, **kwargs):
+                func(*args, **kwargs) * 2
+            return wrapper
+        @double
+        def get_price():
+            return 10
+        print(get_price())
+
+Q3. (write code) Write a count_calls decorator that prints how
+    many times the decorated function has run so far, on every
+    call.
 
 Run: python 09_python_features/decorators.py
 Answers: answers/09_python_features.py
 =====================================================================
 """
 
-# ------------------------------------------------------------------
-# TOPIC EXAMPLES
-# ------------------------------------------------------------------
 import functools
 
+# ------------------------------------------------------------------
+# EXAMPLES
+# ------------------------------------------------------------------
+
+# Step 1: the decorator takes the original function as its argument
 def log_call(func):
-    @functools.wraps(func)  # keeps func's name and docstring alive
+    # Step 2: wrapper is the replacement function
+    @functools.wraps(func)        # keeps func's name and docstring
     def wrapper(*args, **kwargs):
-        print(f"-> calling {func.__name__}{args}")
+        print(f"-> calling {func.__name__}")
+        # Step 3: call the original with whatever arguments arrived
         result = func(*args, **kwargs)
         print(f"<- {func.__name__} returned {result}")
-        return result  # forget this and every caller gets None
+        # Step 4: ALWAYS hand the result back
+        return result
+    # Step 5: return the replacement
     return wrapper
 
+
+# Step 6: this one line means: add = log_call(add)
 @log_call
 def add(a, b):
     return a + b
 
-print(add(2, 3))
 
-def loud(func):
-    def wrapper(*args, **kwargs):
-        return func(*args, **kwargs).upper()
+print(add(2, 3))
+# -> calling add
+# <- add returned 5
+# 5
+
+
+# Without the @ symbol, the same idea by hand:
+def shout(func):
+    def wrapper():
+        return func().upper()
     return wrapper
 
-@loud
-def greet(name):
-    return f"hi {name}"
 
-print(greet("sam"))   # HI SAM
+def greet():
+    return "hi there"
 
-# ------------------------------------------------------------------
-# QUESTIONS - try them yourself, then check answers/09_python_features.py
-# ------------------------------------------------------------------
-# Q1: Predict the output:
-#         def shout(func):
-#             def wrapper():
-#                 return func().upper()
-#             return wrapper
-#         @shout
-#         def greet():
-#             return "hello"
-#         print(greet())
-#
-# Q2: Rewrite this WITHOUT the @ syntax. Which single line of code
-#     means the same thing as putting @tag_star above `def cheer():`?
-#
-# Q3: Spot the bug -- get_price() prints None instead of 20:
-#         def double(func):
-#             def wrapper(*args, **kwargs):
-#                 func(*args, **kwargs) * 2
-#             return wrapper
-#         @double
-#         def get_price():
-#             return 10
-#
-# Q4: Write code: a count_calls decorator that, on every call, prints
-#     how many times the decorated function has run so far.
+
+greet = shout(greet)              # exactly what @shout would do
+print(greet())                    # HI THERE
