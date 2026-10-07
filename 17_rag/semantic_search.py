@@ -1,69 +1,64 @@
-"""
+"""TOPIC: Semantic Search -- Rank Documents by Vector Distance
 =====================================================================
-TOPIC: Semantic Search - Rank Documents by Meaning-ish Distance
-=====================================================================
-
 SCENARIO
 --------
-A support bot for the fictional note app "NimbusNote" has 7 FAQ
-documents. A user types "how do I get my money back". Exact-phrase
-keyword search returns nothing -- no FAQ contains that sentence.
-Semantic search embeds the question and every FAQ, then returns the
-docs whose vectors point the same way: the refund policy, even
-though it never says those words.
+A support bot for the note app "NimbusNote" has 7 FAQ documents. A
+user types "how do i get my money back" -- no FAQ contains that
+sentence, so exact-phrase search finds nothing. Semantic search
+embeds the question and every FAQ, then returns the docs whose
+vectors point the same way: the refund policy.
 
 TOPIC
 -----
-- Pipeline: embed ALL docs once (a 2-D numpy matrix, one row per
-  doc) -> embed the query -> cosine similarity of the query against
-  every row -> sort, keep top-k. Embedding docs is done once;
-  only the query is embedded per search.
-- Keyword search (substring / word-in-doc) is brittle: it needs the
-  exact wording. Vector search needs only SHARED words -- and a
-  real embedding model needs only shared MEANING.
-- np.argsort(scores)[::-1][:k] gives the k best doc indices.
-- Gotcha: raw dot products (matrix @ query) grow with document
-  length, so long docs always win. Cosine normalizes this away.
-- Honest limit: our toy still matches WORDS. "cash returned" finds
-  nothing here; only a trained embedding model closes that gap.
+- Pipeline: embed all docs ONCE into a matrix (one row per doc),
+  embed the query, score the query against every row, keep top k.
+- Keyword search needs the exact wording; vector search needs only
+  shared words (a real embedding model needs only shared meaning).
+- np.argsort(scores)[::-1][:k] gives the k best doc indices, best
+  first.
+- Gotcha: raw dot products grow with document length, so long docs
+  always win -- cosine divides the length back out.
 
 QUESTIONS
 ---------
-Q1. Why does keyword_search find nothing for the money-back query
-    while search() ranks the refund doc first?
-Q2. Spot the bug: scores = doc_matrix @ q_vec, then top-k. The team
-    notices long FAQs always rank first. What is wrong, and what
-    is the one-line fix?
-Q3. Write only_relevant(query, threshold) that uses search() but
-    drops results scoring at or below threshold, so unrelated
-    queries return an empty list.
-Q4. What does search(query, k=99) return for 7 docs -- crash, k
-    docs, or 7 docs? Check, then explain why.
+Q1. (predict) Step 2's prints for the money-back query: what does
+    keyword_search return, and which FAQ tops the semantic list?
+Q2. (bug spot) scores = DOC_MATRIX @ embed(query, VOCAB), then top k
+    with argsort. Long FAQs always rank first. What is wrong, and
+    what is the one-line fix?
+Q3. (write code) Write only_relevant(query, threshold): call
+    search(), drop results scoring at or below threshold, so an
+    unrelated query returns [].
+Q4. (extra) search(query, k=99) with 7 docs -- crash, 99 results, or
+    7 results? Say why before you run it.
 
 Run: python 17_rag/semantic_search.py
 Answers: answers/17_rag.py
 =====================================================================
 """
 
+# ------------------------------------------------------------------
+# EXAMPLES
+# ------------------------------------------------------------------
 import numpy as np
 
-# ------------------------------------------------------------------
-# TOPIC EXAMPLES: a tiny FAQ knowledge base, embedded and ranked
-# ------------------------------------------------------------------
+STOP_WORDS = {"the", "a", "to", "of", "and", "is"}
 
 
 def tokenize(text):
-    return text.lower().replace("?", "").replace(".", "").split()
+    """Toy tokenizer: lowercase, drop . and ?, drop tiny stop words."""
+    text = text.lower().replace(".", "").replace("?", "")
+    return [word for word in text.split() if word not in STOP_WORDS]
 
 
 def build_vocab(corpus):
-    words = sorted({w for doc in corpus for w in tokenize(doc)})
-    return {word: idx for idx, word in enumerate(words)}
+    """One vocabulary slot per unique word across all texts."""
+    words = sorted({word for doc in corpus for word in tokenize(doc)})
+    return {word: index for index, word in enumerate(words)}
 
 
 def embed(text, vocab):
-    # Toy embedder. PRODUCTION SWAP: one embedding-model API call
-    # returning a dense vector per text; no API key needed here.
+    """Text -> vector: 1.0 in the slot of every word the text uses."""
     vec = np.zeros(len(vocab))
     for word in tokenize(text):
         if word in vocab:
@@ -71,13 +66,17 @@ def embed(text, vocab):
     return vec
 
 
-def cosine_similarity(a, b):
-    denom = np.linalg.norm(a) * np.linalg.norm(b)
-    if denom == 0:
+def cosine_similarity(vec_a, vec_b):
+    """1.0 = same direction, 0.0 = nothing shared."""
+    norm = np.linalg.norm(vec_a) * np.linalg.norm(vec_b)
+    if norm == 0:
         return 0.0
-    return float(np.dot(a, b) / denom)
+    return float(np.dot(vec_a, vec_b) / norm)
 
 
+# ------------------------------------------------------------------
+# Step 1: embed every FAQ once at startup -- queries reuse this.
+# ------------------------------------------------------------------
 FAQ_DOCS = [
     "Full refund within 30 days: your money goes back to the "
     "original payment method.",
@@ -96,7 +95,6 @@ FAQ_DOCS = [
 ]
 
 VOCAB = build_vocab(FAQ_DOCS)
-# One row per doc, embedded ONCE at startup -- queries reuse this.
 DOC_MATRIX = np.stack([embed(doc, VOCAB) for doc in FAQ_DOCS])
 print("doc matrix:", DOC_MATRIX.shape, "(docs x vocabulary slots)")
 
@@ -107,30 +105,27 @@ def keyword_search(query, docs):
 
 
 def search(query, k=2):
-    """Embed the query, score vs every doc, return top-k as
-    (score, doc) tuples, best first."""
-    q_vec = embed(query, VOCAB)
-    scores = np.array([cosine_similarity(q_vec, row) for row in DOC_MATRIX])
+    """Embed the query, score vs every doc, return top (score, doc)."""
+    query_vec = embed(query, VOCAB)
+    scores = np.array([cosine_similarity(query_vec, row)
+                       for row in DOC_MATRIX])
     best = np.argsort(scores)[::-1][:k]
-    return [(float(scores[i]), FAQ_DOCS[i]) for i in best]
+    return [(float(scores[index]), FAQ_DOCS[index]) for index in best]
 
 
+# ------------------------------------------------------------------
+# Step 2: same query, two very different searches.
+# ------------------------------------------------------------------
 query = "how do i get my money back"
-print("keyword_search hits:", keyword_search(query, FAQ_DOCS))
-print("semantic search top 2:")
+print("query       :", query)
+print("keyword hits:", keyword_search(query, FAQ_DOCS))
+print("semantic top 2:")
 for score, doc in search(query, k=2):
-    print(f"  {score:.3f}  {doc[:60]}...")
-# Same query, opposite outcomes: substring needs exact wording,
-# vector search needs shared words ("money", "back").
+    print(f"  {score:.3f}  {doc[:50]}...")
+# Substring search needs exact wording; vector search needs shared
+# words ("money", "back" are both in the refund FAQ). The 0.000
+# second row is an unrelated doc -- simple_rag.py filters those out.
 
+# Step 3: a straight hit, to see the ranking work on another topic.
 for score, doc in search("reset my password", k=1):
-    print(f"straight hit: {score:.3f}  {doc[:60]}...")
-
-
-# ------------------------------------------------------------------
-# QUESTIONS - try them yourself, then check answers/17_rag.py
-# ------------------------------------------------------------------
-# Q1: keyword vs semantic matching strategies -- why the difference?
-# Q2: Why do long docs win with raw dot products?
-# Q3: Write only_relevant(query, threshold).
-# Q4: search("...", k=99) on 7 docs returns what?
+    print(f"password hit: {score:.3f}  {doc[:50]}...")

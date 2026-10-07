@@ -1,26 +1,28 @@
 """
 Answers for 17_rag - try the questions first!
-
-Every answer below is runnable code, so you can execute this file
-and see each output for yourself.
 """
+
+import sys
 
 import numpy as np
 
+sys.path.insert(0, "17_rag")   # reuse the lesson's simulated client
+import simulated_client
 
-# ------------------------------------------------------------------
-# embeddings.py
-# ------------------------------------------------------------------
-# Q1: Identical vectors -> 1.0, always: dot(v, v) = |v| * |v|, so
-#     cosine is |v|^2 / |v|^2 = 1 for ANY nonzero v (length cancels
-#     out). Two vectors with no shared words have dot product 0, so
-#     the score is 0.0.
+MODEL = simulated_client.MODEL
+
+# Same helpers as the lessons, same names.
+STOP_WORDS = {"the", "a", "to", "of", "and", "is"}
+
 
 def tokenize(text):
-    return text.lower().replace("?", "").replace(".", "").split()
+    text = text.lower().replace(".", "").replace("?", "")
+    return [word for word in text.split() if word not in STOP_WORDS]
 
 
-VOCAB = {"cat": 0, "chases": 1, "dog": 2, "mouse": 3}
+def build_vocab(corpus):
+    words = sorted({word for doc in corpus for word in tokenize(doc)})
+    return {word: index for index, word in enumerate(words)}
 
 
 def embed(text, vocab):
@@ -31,35 +33,45 @@ def embed(text, vocab):
     return vec
 
 
-def cosine_similarity(a, b):
-    denom = np.linalg.norm(a) * np.linalg.norm(b)
-    return 0.0 if denom == 0 else float(np.dot(a, b) / denom)
+def cosine_similarity(vec_a, vec_b):
+    norm = np.linalg.norm(vec_a) * np.linalg.norm(vec_b)
+    if norm == 0:
+        return 0.0
+    return float(np.dot(vec_a, vec_b) / norm)
 
 
-a = embed("dog chases", VOCAB)
-print("emb Q1 -> identical:", round(cosine_similarity(a, a), 6),
-      "| disjoint:", cosine_similarity(a, embed("cat mouse", VOCAB)))
+# ------------------------------------------------------------------
+# embeddings.py
+# ------------------------------------------------------------------
+
+# Q1: dot(v, v) / (|v| * |v|) is always 1.0 for a nonzero vector --
+#     the length cancels out. No shared words -> dot product 0 ->
+#     score 0.0.
+ANIMAL_VOCAB = build_vocab(["the dog chases the cat",
+                            "the cat chases the mouse"])
+animals = embed("the dog chases the cat", ANIMAL_VOCAB)
+print("emb Q1 identical:",
+      round(cosine_similarity(animals, animals), 6),
+      "| disjoint:",
+      cosine_similarity(animals, embed("quarterly revenue report",
+                                       ANIMAL_VOCAB)))
 # -> identical: 1.0 | disjoint: 0.0
 
-# Q2: Without the guard, denom is 0.0 and numpy computes 0 / 0 --
-#     not an exception but nan (plus a RuntimeWarning). nan poisons
-#     the ranking silently: every comparison with nan is False, so
-#     sorts become arbitrary. The guard returns the honest score
-#     for "nothing known": 0.0.
-zero_vec = np.zeros(4)
-with np.errstate(invalid="ignore"):
-    bad = np.dot(zero_vec, zero_vec) / (np.linalg.norm(zero_vec) ** 2)
-print("emb Q2 -> without guard:", bad, "| with guard: 0.0")
-# -> without guard: nan | with guard: 0.0
-
-# Q3: embed_counts adds 1 per occurrence instead of capping at 1.0.
-#     "dog dog cat" vs "dog cat": binary vectors are IDENTICAL
-#     (presence, not amount) -> 1.0; count vectors differ ->
-#     0.949. Counts only matter when repetition carries signal
-#     (longer keyword-style text); for short sentences binary is
-#     enough.
+# Q2: With no guard, the zero vector's norm is 0 and numpy computes
+#     0 / 0 = nan -- no exception, a silent poison. Every comparison
+#     with nan is False, so rankings quietly break. The guard
+#     returns the honest "nothing known" score: 0.0.
+zero = embed("xqzt vvmpl", ANIMAL_VOCAB)      # no known words
+print("emb Q2 norm:", np.linalg.norm(zero))
+with np.errstate(invalid="ignore"):           # hide numpy's warning
+    print("emb Q2 without guard:",
+          np.dot(zero, zero) / np.linalg.norm(zero) ** 2)
+# -> norm: 0.0 | without guard: nan
 
 
+# Q3: embed_counts adds 1 per occurrence. Presence-only vectors make
+#     "dog dog cat" and "dog cat" IDENTICAL (both just mark dog and
+#     cat -> 1.0). Counts see the repetition -> 0.949.
 def embed_counts(text, vocab):
     vec = np.zeros(len(vocab))
     for word in tokenize(text):
@@ -68,178 +80,203 @@ def embed_counts(text, vocab):
     return vec
 
 
-b1, b2 = embed("dog dog cat", VOCAB), embed("dog cat", VOCAB)
-c1, c2 = embed_counts("dog dog cat", VOCAB), embed_counts("dog cat", VOCAB)
-print("emb Q3 -> binary:", round(cosine_similarity(b1, b2), 3),
-      "| counts:", round(cosine_similarity(c1, c2), 3))
-# -> binary: 1.0 | counts: 0.949
-
+DOG_VOCAB = build_vocab(["dog cat"])
+binary_double = embed("dog dog cat", DOG_VOCAB)
+binary_single = embed("dog cat", DOG_VOCAB)
+counts_double = embed_counts("dog dog cat", DOG_VOCAB)
+counts_single = embed_counts("dog cat", DOG_VOCAB)
+print("emb Q3 binary:", round(cosine_similarity(binary_double,
+                                                binary_single), 3),
+      "| counts:", round(cosine_similarity(counts_double,
+                                           counts_single), 3))
+# -> binary: 1.0 | counts: 0.949  (the binary pair scores exactly 1.0)
 
 # ------------------------------------------------------------------
 # semantic_search.py
 # ------------------------------------------------------------------
-# Q1: keyword_search demands the WHOLE query verbatim inside a doc;
-#     no FAQ repeats "how do i get my money back", so it finds
-#     nothing. search() compares word slots: the query shares
-#     "money" and "back" with the refund doc -> 0.378, rank 1.
-#     (A trained model would also match "cash returned": zero
-#     shared words, same meaning.)
 
-
-def build_vocab(corpus):
-    words = sorted({w for doc in corpus for w in tokenize(doc)})
-    return {word: idx for idx, word in enumerate(words)}
-
-
-FAQ = [
+# Q1: keyword_search needs the WHOLE query verbatim inside a doc --
+#     no FAQ repeats it, so []. search() compares word slots: the
+#     query shares "money" and "back" with the refund FAQ, which
+#     therefore ranks first.
+FAQ_DOCS = [
     "Full refund within 30 days: your money goes back to the "
     "original payment method.",
+    "We ship to 40 countries. Standard delivery takes 3 to 5 "
+    "business days.",
     "Reset your password from the login page: click Forgot Password "
     "and follow the email link.",
     "Offline mode lets you read and edit notes without internet; "
     "changes sync when you reconnect.",
+    "The Pro plan costs 9 dollars per month. The free plan includes "
+    "100 notes on 1 device.",
+    "Delete your account in Settings. All notes are removed "
+    "permanently after 30 days.",
+    "Nimbus connects to Slack, Google Drive and GitHub on every "
+    "plan.",
 ]
-SEARCH_VOCAB = build_vocab(FAQ)
-FAQ_MATRIX = np.stack([embed(doc, SEARCH_VOCAB) for doc in FAQ])
+FAQ_VOCAB = build_vocab(FAQ_DOCS)
+DOC_MATRIX = np.stack([embed(doc, FAQ_VOCAB) for doc in FAQ_DOCS])
 
 
 def keyword_search(query, docs):
     return [doc for doc in docs if query.lower() in doc.lower()]
 
 
-def search(query, k=3):
-    scores = np.array([cosine_similarity(embed(query, SEARCH_VOCAB), row)
-                       for row in FAQ_MATRIX])
+def search(query, k=2):
+    query_vec = embed(query, FAQ_VOCAB)
+    scores = np.array([cosine_similarity(query_vec, row)
+                       for row in DOC_MATRIX])
     best = np.argsort(scores)[::-1][:k]
-    return [(float(scores[i]), FAQ[i]) for i in best]
+    return [(float(scores[index]), FAQ_DOCS[index]) for index in best]
 
 
 query = "how do i get my money back"
-print("search Q1 -> keyword:", keyword_search(query, FAQ))
-print("search Q1 -> semantic:", round(search(query, k=1)[0][0], 3),
-      search(query, k=1)[0][1][:35] + "...")
-# -> keyword: [] | semantic: 0.378 'Full refund within 30 days:...'
+top = search(query, k=1)[0]
+print("search Q1 keyword:", keyword_search(query, FAQ_DOCS))
+print("search Q1 semantic:", round(top[0], 3), top[1][:40] + "...")
+# -> keyword: [] | semantic: 0.408 Full refund within 30 days: your...
 
-# Q2: Raw dot products ignore document LENGTH: a rambling doc that
-#     happens to contain the 2 query words scores the same dot (2)
-#     as a doc made of exactly those words. Cosine divides by the
-#     norms, so the focused doc wins. (With count embeddings the
-#     long-doc blow-up is even bigger.)
-V2 = {"refund": 0, "money": 1, "cat": 2, "ship": 3, "note": 4}
-q = embed("refund money", V2)
-focused = embed("full refund money back", V2)
-rambling = embed("refund money cat ship note", V2)
-print("search Q2 -> raw dot:", np.dot(q, focused), np.dot(q, rambling),
-      "| cosine:", round(cosine_similarity(q, focused), 3),
-      round(cosine_similarity(q, rambling), 3))
-# -> raw dot: 2.0 2.0 (tie!) | cosine: 1.0 0.632 (focused wins)
-
-# Q3: Wrap search() and drop scores at or below the threshold, so
-#     unrelated queries return [] instead of junk matches.
+# Q2: Raw dot products ignore LENGTH. A rambling doc that happens to
+#     contain the two query words ties a doc made of exactly them
+#     (dot 2 vs 2); cosine divides by the norms, so the focused doc
+#     wins.
+SMALL_VOCAB = build_vocab(["refund money", "refund money cat ship note"])
+small_query = embed("refund money", SMALL_VOCAB)
+focused = embed("refund money", SMALL_VOCAB)
+rambling = embed("refund money cat ship note", SMALL_VOCAB)
+print("search Q2 raw dot:", float(np.dot(small_query, focused)),
+      float(np.dot(small_query, rambling)),
+      "| cosine:", round(cosine_similarity(small_query, focused), 3),
+      round(cosine_similarity(small_query, rambling), 3))
+# -> raw dot: 2 2 (tie) | cosine: 1.0 0.632 (focused wins)
 
 
-def only_relevant(query, threshold=0.05, k=3):
-    return [(s, d) for s, d in search(query, k=k) if s > threshold]
+# Q3: Wrap search() and drop scores at or below the threshold, so an
+#     unrelated query returns [] instead of junk matches.
+def only_relevant(query, threshold=0.05, k=2):
+    return [(score, doc) for score, doc in search(query, k=k)
+            if score > threshold]
 
 
-print("search Q3 ->", len(only_relevant("how do i get my money back")),
-      "relevant hit(s); unrelated:", only_relevant("teleporting dragons"))
-# -> 1 relevant hit(s); unrelated: []
-#     Beware stop words: "teleport my files to mars" is NOT empty
-#     here -- its "to" matches the refund doc (score 0.267).
+print("search Q3 hits:",
+      len(only_relevant("how do i get my money back")),
+      "| unrelated:", only_relevant("teleporting dragons"))
+# -> hits: 1 | unrelated: []
 
-# Q4: All docs, no crash: argsort returns 7 (here 3) indices and
-#     [:99] silently keeps every one of them -- numpy slices never
-#     raise on over-long ranges (unlike indexing). search() returns
-#     min(k, number of docs) results.
-print("search Q4 ->", len(search("refund", k=99)), "results for k=99")
-# -> 3 results for k=99
-
+# Q4: All 7 docs, no crash: numpy slices never raise on over-long
+#     ranges, so [:99] silently keeps everything there is.
+print("search Q4:", len(search("refund", k=99)), "results for k=99")
+# -> 7 results for k=99
 
 # ------------------------------------------------------------------
 # simple_rag.py
 # ------------------------------------------------------------------
-# Q1: The GENERATE step does the picking: simulated_llm_answer
-#     scores every retrieved sentence by shared question words and
-#     returns the best. [1] is a CITATION: "this sentence came from
-#     context doc 1", so the user can check the answer is grounded
-#     in the FAQ rather than invented.
 
-STOP = {"the", "a", "to", "of", "and", "is"}
-
-
-def rag_tokenize(text):
-    return [w for w in text.lower().replace("?", "").replace(".", "").split()
-            if w not in STOP]
-
-
-KB = [
+# Q1: The answer quotes the refund FAQ and cites it: [1] means
+#     "this came from context doc 1", so the user can check the
+#     answer is grounded in the documents, not invented.
+KNOWLEDGE_BASE = [
     "Full refund within 30 days: your money goes back to the "
     "original payment method.",
     "Reset your password from the login page: click Forgot Password "
     "and follow the email link.",
     "Offline mode lets you read and edit notes without internet; "
     "changes sync when you reconnect.",
+    "The Pro plan costs 9 dollars per month. The free plan includes "
+    "100 notes on 1 device.",
+    "Standard delivery takes 3 to 5 business days. We ship to 40 "
+    "countries.",
 ]
-KB_VOCAB = build_vocab(KB)
-KB_MATRIX = np.stack([embed(doc, KB_VOCAB) for doc in KB])
+KB_VOCAB = build_vocab(KNOWLEDGE_BASE)
+KB_MATRIX = np.stack([embed(doc, KB_VOCAB) for doc in KNOWLEDGE_BASE])
+
+client = simulated_client.SimulatedClient(script=[
+    simulated_client.text_response(
+        "Full refund within 30 days: your money goes back to the "
+        "original payment method. [1]"),
+    simulated_client.text_response(
+        "I don't know - that is not in my documents."),
+    simulated_client.text_response(
+        "I don't know - that is not in my documents."),
+])
+
+SYSTEM_PROMPT = ("You are the NimbusNote support assistant. Answer "
+                 "ONLY from the numbered context. If the answer is "
+                 "not there, say you don't know. Cite sources as "
+                 "[1], [2].")
 
 
-def rag_search(question, k=2):
-    scores = np.array([cosine_similarity(embed(question, KB_VOCAB), row)
+def retrieve(question, min_score=0.0):
+    query_vec = embed(question, KB_VOCAB)
+    scores = np.array([cosine_similarity(query_vec, row)
                        for row in KB_MATRIX])
-    best = np.argsort(scores)[::-1][:k]
-    return [(float(scores[i]), KB[i]) for i in best]
+    best = np.argsort(scores)[::-1][:2]
+    contexts = []
+    for index in best:
+        if scores[index] > min_score:
+            contexts.append(KNOWLEDGE_BASE[index])
+    return contexts
 
 
-def fake_llm(question, contexts):
-    q_words = set(rag_tokenize(question))
-    best, best_score, tag = "I don't know - that is not in my documents.", 0, 0
-    for n, ctx in enumerate(contexts, start=1):
-        for sentence in ctx.split(". "):
-            score = len(q_words & set(rag_tokenize(sentence)))
-            if score > best_score:
-                best, best_score, tag = sentence.strip(), score, n
-    return f"{best} [{tag}]" if best_score else best
+def build_user_prompt(question, contexts):
+    numbered = ""
+    for position, doc in enumerate(contexts):
+        numbered = numbered + "[" + str(position + 1) + "] " + doc + "\n"
+    return "Context:\n" + numbered + "\nQuestion: " + question
 
 
-def rag_answer(question, k=2, min_score=0.0):
-    contexts = [doc for score, doc in rag_search(question, k)
-                if score > min_score]
-    return fake_llm(question, contexts)
+def rag_answer(question, min_score=0.0):
+    prompt = build_user_prompt(question, retrieve(question, min_score))
+    reply = client.create(model=MODEL, max_tokens=300,
+                          system=SYSTEM_PROMPT,
+                          messages=[{"role": "user", "content": prompt}])
+    return reply["content"][0]["text"]
 
 
 print("rag Q1 ->", rag_answer("How do I get my money back?"))
 # -> Full refund within 30 days: your money goes back to the
 #    original payment method. [1]
 
-# Q2: With the filter gone, top-k stuffs the context with 0.000-
-#     score docs. The prompt then presents unrelated text AS
-#     context. Our stand-in still refuses (it only copies
-#     sentences), but a real LLM generating freely will blend that
-#     noise into a confident, wrong answer -- a hallucination.
-#     Two guards: drop score <= 0 chunks AND keep "say you don't
-#     know" in the system prompt.
-leaked = [doc[:35] + "..." for _, doc in rag_search("Who is the CEO?")]
-print("rag Q2 -> unfiltered context:", leaked)
-print("rag Q2 -> stand-in answer:", rag_answer("Who is the CEO?"))
-# -> context includes docs scoring 0.000; stand-in still says
-#    "I don't know" -- a real LLM might not.
 
-# Q3: The best score in this whole KB is 0.378 (the money-back
-#     question). A 0.5 threshold drops EVERY doc for EVERY
-#     question, so the bot always answers "I don't know" even when
-#     the FAQ has the answer. Thresholds must be calibrated on the
-#     real embedding model's score range, not guessed.
-print("rag Q3 -> best score:", round(rag_search("How do I get my money "
-      "back?", k=1)[0][0], 3), "so 0.5 filter gives:",
+# Q2: With the score check deleted, retrieve still returns the top 2
+#     docs -- two unrelated FAQs stuffed into the prompt as
+#     "context". A real LLM reads that as permission to blend them
+#     into a confident, wrong answer. Keep the filter AND the system
+#     line "say you don't know": defense in depth.
+def retrieve_no_filter(question):
+    query_vec = embed(question, KB_VOCAB)
+    scores = np.array([cosine_similarity(query_vec, row)
+                       for row in KB_MATRIX])
+    best = np.argsort(scores)[::-1][:2]
+    return [KNOWLEDGE_BASE[index] for index in best]
+
+
+print("rag Q2 leaked context:")
+print(build_user_prompt("Who is the CEO?",
+                        retrieve_no_filter("Who is the CEO?")))
+print("rag Q2 stand-in answer:", rag_answer("Who is the CEO?"))
+# -> our stand-in still says "I don't know"; a real LLM might not.
+
+# Q3: The best score in this whole KB is about 0.41 (the money-back
+#     question). A 0.5 floor drops EVERY doc for EVERY question, so
+#     the bot always answers "I don't know". Calibrate thresholds on
+#     real scores, never guess them.
+question_vec = embed("How do I get my money back?", KB_VOCAB)
+scores = [round(cosine_similarity(question_vec, row), 3)
+          for row in KB_MATRIX]
+print("rag Q3 scores:", scores)
+print("rag Q3 with min_score=0.5:",
       rag_answer("How do I get my money back?", min_score=0.5))
-# -> best score: 0.378 so 0.5 filter gives: I don't know - ...
+# -> all scores below 0.5, so: I don't know - that is not in my
+#    documents.
 
-# Q4: The SYSTEM prompt carries standing rules ("answer ONLY from
-#     the context, cite, admit gaps") so they apply to every
-#     request and are not buried in, or overridden by, user text;
-#     the user message then stays pure DATA (numbered context +
-#     question) that you can rebuild per question. Splitting roles
-#     this way is also how chat APIs are designed, and some give
-#     system content extra weight.
+# Q4: SYSTEM carries the standing rules ("ONLY from the context,
+#     cite, admit gaps") so they apply to every request; the user
+#     message stays pure DATA -- the numbered context and question,
+#     rebuilt fresh per question. Mixing rules into data invites
+#     both forgetting and prompt injection.
+
+# ------------------------------------------------------------------
+# Run: python answers/17_rag.py
+# ------------------------------------------------------------------

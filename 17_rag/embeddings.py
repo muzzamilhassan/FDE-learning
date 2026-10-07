@@ -1,79 +1,62 @@
-"""
+"""TOPIC: Embeddings -- Turning Text Into Vectors
 =====================================================================
-TOPIC: Embeddings - Turning Text Into Vectors
-=====================================================================
-
 SCENARIO
 --------
-You are building an AI app that answers questions over company
-documents. A user asks "how do I get my money back", but no
-document contains that exact phrase. Embeddings fix this: every
-piece of text becomes a vector of numbers, and vectors that point
-the same way are texts that belong together -- no exact wording
-required. This is the foundation of semantic search and RAG.
+You are building an app that answers questions over company
+documents. A user asks "how do I get my money back", but no document
+contains that exact phrase. Embeddings fix this: text becomes a
+vector of numbers, and nearby vectors mean related texts.
 
 TOPIC
 -----
-- An EMBEDDING maps text -> a fixed-length numeric vector.
-  Similar texts end up as nearby vectors; you compare vectors, not
-  strings.
-- Here we build a TOY embedding from scratch: one vocabulary slot
-  per unique word in the corpus, and a text's vector marks its
-  words with a 1 (binary bag-of-words). Pure numpy, offline.
-- Cosine similarity measures "nearby": dot(a, b) / (|a| * |b|).
-  1.0 = same direction, 0.0 = nothing shared. The norms in the
-  divisor stop long texts from winning just by being long.
-- Gotcha: a text with no known words is the ZERO vector, and
-  dividing by its norm (0) gives nan -- guard it.
-- Bigger gotcha: toy vectors match WORDS, not meaning. "puppy" and
-  "dog" share no slot and score 0.0. That gap is exactly why real
-  apps use trained embedding models (see PRODUCTION below).
+- An embedding maps text -> a fixed-length vector of numbers. You
+  compare vectors, not strings.
+- Toy version: one vocabulary slot per unique word; a text's vector
+  marks each word it uses with a 1.
+- Cosine similarity dot(a, b) / (|a| * |b|): 1.0 = same direction,
+  0.0 = nothing shared.
+- Gotcha: text with no known words is the zero vector, and dividing
+  by its norm (0) gives nan -- so guard it.
 
 QUESTIONS
 ---------
-Q1. Predict: cosine_similarity(v, v) for any nonzero vector v, and
-    the score for two vectors that share no words.
-Q2. Spot the bug: a teammate deletes the `if denom == 0` guard and
-    embeds an all-unknown sentence. What does the function return
-    (or raise), and why?
-Q3. Write embed_counts(text, vocab) that counts words instead of
-    using 0/1. Does the dog-vs-mouse similarity change? Try
-    cosine_similarity(embed_counts("dog dog cat"), ...) to see when
-    counts matter.
+Q1. (predict) cosine_similarity(animals, animals) and
+    cosine_similarity(animals, finance) from Step 2 -- two numbers?
+Q2. (bug spot) A teammate deletes the `if norm == 0` guard, then
+    embeds "xqzt vvmpl" (no known words). What comes back, and why
+    is that dangerous in a ranking?
+Q3. (write code) Write embed_counts(text, vocab) that adds 1 per
+    occurrence instead of marking a 1. Compare cosine_similarity of
+    embed("dog dog cat") vs embed("dog cat"), then the same pair
+    with embed_counts. Which pair scores exactly 1.0?
 
 Run: python 17_rag/embeddings.py
 Answers: answers/17_rag.py
 =====================================================================
 """
 
+# ------------------------------------------------------------------
+# EXAMPLES
+# ------------------------------------------------------------------
 import numpy as np
 
-# ------------------------------------------------------------------
-# TOPIC EXAMPLES: vocabulary -> binary vectors -> cosine similarity
-# ------------------------------------------------------------------
+STOP_WORDS = {"the", "a", "to", "of", "and", "is"}
 
 
 def tokenize(text):
-    """Toy preprocessing: lowercase, drop . and ?, split on spaces."""
-    return text.lower().replace("?", "").replace(".", "").split()
+    """Toy tokenizer: lowercase, drop . and ?, drop tiny stop words."""
+    text = text.lower().replace(".", "").replace("?", "")
+    return [word for word in text.split() if word not in STOP_WORDS]
 
 
 def build_vocab(corpus):
-    """One slot per unique word across all docs (sorted = stable)."""
-    words = sorted({w for doc in corpus for w in tokenize(doc)})
-    return {word: idx for idx, word in enumerate(words)}
+    """One vocabulary slot per unique word across all texts."""
+    words = sorted({word for doc in corpus for word in tokenize(doc)})
+    return {word: index for index, word in enumerate(words)}
 
 
 def embed(text, vocab):
-    """Text -> binary vector: 1.0 in the slot of each word present.
-
-    PRODUCTION SWAP: a real app replaces THIS function with one
-    embedding-model API call (Voyage / OpenAI / local model) that
-    returns a dense vector per text. Everything downstream -- the
-    cosine math, the ranking -- stays exactly the same:
-        vectors = client.embeddings.create(model=..., input=texts)
-    This file makes NO network calls and needs NO API key.
-    """
+    """Text -> vector: 1.0 in the slot of every word the text uses."""
     vec = np.zeros(len(vocab))
     for word in tokenize(text):
         if word in vocab:  # unseen words are skipped, not an error
@@ -81,43 +64,43 @@ def embed(text, vocab):
     return vec
 
 
-def cosine_similarity(a, b):
-    """dot / (|a| * |b|): 1.0 same direction, 0.0 unrelated."""
-    denom = np.linalg.norm(a) * np.linalg.norm(b)
-    if denom == 0:  # all-unseen text -> zero vector -> avoid nan
+def cosine_similarity(vec_a, vec_b):
+    """1.0 = same direction, 0.0 = nothing shared."""
+    norm = np.linalg.norm(vec_a) * np.linalg.norm(vec_b)
+    if norm == 0:  # zero vector: nothing known, score 0
         return 0.0
-    return float(np.dot(a, b) / denom)
+    return float(np.dot(vec_a, vec_b) / norm)
 
 
+# PRODUCTION: a real app swaps embed() for a trained embedding-model
+# call. That model matches MEANING -- everything downstream stays.
+
+# ------------------------------------------------------------------
+# Step 1: a small corpus becomes a vocabulary of numbered slots.
+# ------------------------------------------------------------------
 corpus = [
     "the dog chases the cat",
     "the cat chases the mouse",
     "the quarterly revenue report grew",
 ]
 vocab = build_vocab(corpus)
-print("vocabulary slots:", list(vocab))
+print("vocabulary:", list(vocab))
 
+# Step 2: embed each text, then compare with cosine similarity.
 animals = embed("the dog chases the cat", vocab)
-chase_2 = embed("the cat chases the mouse", vocab)
+other_animals = embed("the cat chases the mouse", vocab)
 finance = embed("the quarterly revenue report grew", vocab)
 
-print("animals vs other animals:", round(cosine_similarity(animals, chase_2), 3))
-print("animals vs finance      :", round(cosine_similarity(animals, finance), 3))
-# 0.75 vs 0.224: the animal sentences share 3 of their 4 filled
-# slots, finance shares only "the". Nearby vectors = related
-# topics, even for a toy.
+print("animals vs other animals:",
+      round(cosine_similarity(animals, other_animals), 3))
+print("animals vs finance      :",
+      round(cosine_similarity(animals, finance), 3))
+# 0.667 vs 0.0: the animal sentences share 2 of their 3 words,
+# finance shares nothing.
 
-# GOTCHA: toys match words, not meaning. "puppy" and "kitten" are
-# not in the vocabulary, so this very similar sentence is the zero
-# vector and scores 0.0 -- a trained model would score it HIGH.
+# Step 3: the gotcha -- no known words means the zero vector.
 puppy = embed("a puppy runs after a kitten", vocab)
-print("puppy sentence vs animals:", cosine_similarity(puppy, animals))
-
-
-# ------------------------------------------------------------------
-# QUESTIONS - try them yourself, then check answers/17_rag.py
-# ------------------------------------------------------------------
-# Q1: Predict the two values (identical vectors / zero shared words).
-# Q2: What happens with no zero-vector guard?
-# Q3: Write embed_counts(text, vocab) and test it on
-#     "dog dog cat" vs "dog cat".
+print("puppy sentence vs animals:",
+      cosine_similarity(puppy, animals))
+# 0.0, not nan: the guard in cosine_similarity catches it. A trained
+# model would score this sentence HIGH -- puppy really is a dog.

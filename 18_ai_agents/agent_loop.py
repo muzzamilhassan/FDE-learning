@@ -1,215 +1,159 @@
-"""
+"""TOPIC: The Agent Loop -- LLM + Tools + a While Loop
 =====================================================================
-TOPIC: The Agent Loop - LLM + Tools + a While Loop
-=====================================================================
-
 SCENARIO
 --------
-One tool call answered the weather question. But "How many words
-are in the weather report for Paris, and what is 17 * 23?" needs a
-CHAIN: fetch the weather, count the words in that report, then
-multiply. An AGENT is just a loop: offer tools, run whatever the
-model asks for, feed the results back, repeat until the model
-answers in plain text. That loop is the whole secret of agents.
+One tool call answered the weather question. But "How many words are
+in the Paris weather report, and what is 17 * 23?" needs a chain:
+fetch the report, count its words, multiply. An agent is just a loop
+that feeds tool results back until the model answers in plain text.
 
 TOPIC
 -----
-- while steps < max_steps: ask the model -> a tool_use request means
-  run it, append the tool_result, continue; a text answer means stop.
-- Guard rails: max_steps (a stuck model must not loop forever), an
-  allowlist of tools you will run, one log line per step.
-- Gotcha: a tool error is an OBSERVATION - return it to the model
-  with is_error=True; never let an exception kill the whole agent.
-- Model-supplied args still need validation (see tool_calling.py).
+- The loop: create() -> stop_reason "tool_use"? Run the tool, append
+  the tool_result, call again. Plain text? The model is done.
+- The messages list carries everything, so the model re-reads its
+  own tool calls and your results on every turn.
+- max_steps is the guard rail -- a stuck model must not loop
+  forever.
+- Gotcha: a tool error is an OBSERVATION. Send it back with
+  is_error; never let an exception kill the whole loop.
 
 QUESTIONS
 ---------
-Q1. Predict the trace: how many tool calls does the demo goal need
-    before the final text answer, and in what order?
-Q2. Spot the bug: calling the tool function bare inside the loop --
-    what happens when a tool raises ValueError?
-Q3. Write code: a build_tool_result(tool_use_id, content,
-    is_error=False) helper returning the exact user-message dict.
+Q1. (predict) The demo runs the goal twice. How many tool calls
+    before the final text answer, and in what order? And what does
+    the max_steps=2 run print instead?
+Q2. (bug spot) Inside the loop someone calls the tool bare:
+    FUNCTIONS[name](**args), no try/except. A tool raises
+    ValueError. What happens to the agent?
+Q3. (write code) Write build_tool_result(tool_use_id, content,
+    is_error=False) returning the exact user-message dict, then
+    print it for "toolu_002" / '{"words": 6}'.
 
 Run: python 18_ai_agents/agent_loop.py
 Answers: answers/18_ai_agents.py
 =====================================================================
 """
 
+# ------------------------------------------------------------------
+# EXAMPLES
+# ------------------------------------------------------------------
 import json
 
-# OFFLINE + KEYLESS: SimulatedAgentModel is a rule-based SIMULATION
-# returning the same dict shapes as the real anthropic response. The
-# loop code is what you keep when you swap in a real client.
+import simulated_client
+
+MODEL = simulated_client.MODEL
 
 # ------------------------------------------------------------------
-# 1) The TOOLS - trusted local functions the agent may run.
+# Step 1: the tools -- trusted local functions the agent may run.
+# FUNCTIONS itself is the allowlist: anything not in it never runs.
 # ------------------------------------------------------------------
-def get_weather(city: str) -> dict:
-    # FAKE data keeps us offline; this report text is what the goal
-    # asks the agent to count the words of.
-    return {"city": city, "report": "Overcast, 18C, light rain in Paris"}
+def get_weather(city):
+    # Fake data keeps us offline; the report text below is what the
+    # goal asks the agent to count the words of.
+    return {"report": "Overcast, 18C, light rain in Paris"}
 
 
-def word_count(text: str) -> dict:
+def word_count(text):
     return {"words": len(text.split())}
 
 
-def calculator(a: float, b: float, operation: str) -> dict:
-    # match on the operation string - a natural fit from lesson 03.
-    match operation:
-        case "mul":
-            return {"result": a * b}
-        case "div" if b != 0:
-            return {"result": a / b}
-        case _:
-            raise ValueError(f"calculator cannot do {operation!r} here")
+def calculator(first, second, operation):
+    if operation == "mul":
+        return {"result": first * second}
+    if operation == "div" and second != 0:
+        return {"result": first / second}
+    raise ValueError("calculator cannot do " + operation)
 
 
 FUNCTIONS = {"get_weather": get_weather, "word_count": word_count,
              "calculator": calculator}
-ALLOWED = set(FUNCTIONS)            # guard rail: the tool allowlist
 
 TOOL_SCHEMAS = [
-    {"name": "get_weather", "description": "Weather report for one city.",
+    {"name": "get_weather",
+     "description": "Weather report for one city.",
      "input_schema": {"type": "object",
                       "properties": {"city": {"type": "string"}},
                       "required": ["city"]}},
-    {"name": "word_count", "description": "Count the words in a text.",
+    {"name": "word_count",
+     "description": "Count the words in a text.",
      "input_schema": {"type": "object",
                       "properties": {"text": {"type": "string"}},
                       "required": ["text"]}},
-    {"name": "calculator", "description": "Multiply or divide two numbers.",
+    {"name": "calculator",
+     "description": "Multiply or divide two numbers.",
      "input_schema": {"type": "object",
-                      "properties": {"a": {"type": "number"},
-                                     "b": {"type": "number"},
-                                     "operation": {"type": "string",
-                                                   "enum": ["mul", "div"]}},
-                      "required": ["a", "b", "operation"]}},
+                      "properties": {"first": {"type": "number"},
+                                     "second": {"type": "number"},
+                                     "operation": {"type": "string"}},
+                      "required": ["first", "second", "operation"]}},
 ]
 
 
-def execute_tool(name: str, args: dict) -> tuple:
-    """Check the allowlist, then run. ANY failure comes back as an
-    error observation - one bad call must never crash the loop, it
-    is just news for the model to react to."""
-    if name not in ALLOWED:                 # never execute unknown tools
-        return f"Error: tool {name!r} is not allowlisted", True
-    try:                                    # also catches bad/hallucinated args
+# ------------------------------------------------------------------
+# Step 2: run a tool safely -- a failed tool is news for the model,
+# not a crash.
+# ------------------------------------------------------------------
+def execute_tool(name, args):
+    if name not in FUNCTIONS:
+        return "Error: no tool named " + name, True
+    try:
         return FUNCTIONS[name](**args), False
-    except Exception as exc:
-        return f"Error: {exc}", True
-
-# ------------------------------------------------------------------
-# THE REAL LOOP (comment only) - identical structure, real SDK:
-#   while True:
-#       response = client.messages.create(model="claude-opus-5-5",
-#           max_tokens=16000, tools=TOOL_SCHEMAS, messages=messages)
-#       if response.stop_reason != "tool_use":
-#           break                              # final text answer
-#       block = next(b for b in response.content if b.type == "tool_use")
-#       messages.append({"role": "assistant", "content": response.content})
-#       result, is_error = execute_tool(block.name, block.input)
-#       messages.append({"role": "user", "content": [{
-#           "type": "tool_result", "tool_use_id": block.id,
-#           "content": result,
-#           **({"is_error": True} if is_error else {})}]})
-#   # max_steps + the allowlist are YOUR guard rails: the API itself
-#   # happily keeps looping if the model re-calls the same tool.
-class SimulatedAgentModel:
-    """SIMULATION: a rule-based planner that decides its next step by
-    reading the conversation, like a real model. It chains
-    get_weather -> word_count -> calculator, then answers in text."""
-
-    def create(self, messages: list, tools: list) -> dict:
-        done = self._results(messages)      # which tools already ran?
-        if "get_weather" not in done:
-            return self._wants("get_weather", {"city": "Paris"})
-        if "word_count" not in done:
-            report = done["get_weather"]["report"]   # read the result
-            return self._wants("word_count", {"text": report})
-        if "calculator" not in done:
-            return self._wants("calculator",
-                               {"a": 17, "b": 23, "operation": "mul"})
-        n, product = done["word_count"]["words"], done["calculator"]["result"]
-        text = f"The Paris weather report has {n} words, and 17 * 23 = {product}."
-        return {"stop_reason": "end_turn",
-                "content": [{"type": "text", "text": text}]}
-
-    @staticmethod
-    def _wants(name: str, tool_input: dict) -> dict:
-        return {"stop_reason": "tool_use",
-                "content": [{"type": "tool_use", "id": f"toolu_{name}",
-                             "name": name, "input": tool_input}]}
-
-    @staticmethod
-    def _results(messages: list) -> dict:
-        """Replay the protocol: pair each tool_result with the
-        tool_use that requested it, matched by id."""
-        asked, results = {}, {}
-        for msg in messages:
-            blocks = msg["content"] if isinstance(msg["content"], list) else []
-            for b in blocks:
-                if b["type"] == "tool_use":
-                    asked[b["id"]] = b["name"]
-                elif b["type"] == "tool_result":
-                    results[asked.get(b["tool_use_id"], "?")] = \
-                        json.loads(b["content"])
-        return results
+    except Exception as err:
+        return "Error: " + str(err), True
 
 
 # ------------------------------------------------------------------
-# 2) The AGENT LOOP - tools + history + a budget + logging.
+# Step 3: the fake model's whole plan, written down in order. A real
+# model improvises exactly this from the messages it re-reads every
+# turn -- note how each call uses the result of the one before.
 # ------------------------------------------------------------------
-def run_agent(goal: str, model, max_steps: int = 8) -> str:
-    """Ask -> (tool_use? execute + feed back) -> repeat -> final text."""
+PLAN = [
+    simulated_client.tool_response("get_weather", {"city": "Paris"},
+                                   "toolu_001"),
+    simulated_client.tool_response(
+        "word_count", {"text": "Overcast, 18C, light rain in Paris"},
+        "toolu_002"),
+    simulated_client.tool_response(
+        "calculator", {"first": 17, "second": 23, "operation": "mul"},
+        "toolu_003"),
+    simulated_client.text_response(
+        "The Paris report has 6 words, and 17 * 23 = 391."),
+]
+
+
+# ------------------------------------------------------------------
+# Step 4: THE agent loop -- create, run tools, feed results back.
+# ------------------------------------------------------------------
+def run_agent(goal, client, max_steps):
     messages = [{"role": "user", "content": goal}]
     for step in range(1, max_steps + 1):
-        print(f"--- step {step} " + "-" * 44)
-        response = model.create(messages, TOOL_SCHEMAS)
+        response = client.create(model=MODEL, max_tokens=1024,
+                                 messages=messages, tools=TOOL_SCHEMAS)
         block = response["content"][0]
-        if response["stop_reason"] != "tool_use":    # model is done
-            print("model   :", block["text"])
-            return block["text"]
-        print(f"model   : tool_use -> {block['name']}({block['input']})")
-        result, is_error = execute_tool(block["name"], block["input"])
-        note = "   [error observation]" if is_error else ""
-        print(f"result  : {result}{note}")
-        messages.append({"role": "assistant", "content": response["content"]})
-        messages.append({"role": "user", "content": [
-            {"type": "tool_result", "tool_use_id": block["id"],
-             "content": json.dumps(result),
-             **({"is_error": True} if is_error else {})},
-        ]})
-    print(f"--- guard: hit max_steps={max_steps}, stopping safely")
-    return f"Gave up after {max_steps} steps."
+        if response["stop_reason"] != "tool_use":
+            return block["text"]  # plain text: the model is done
+        print("step", step, "-> model asks:", block["name"], block["input"])
+        result, had_error = execute_tool(block["name"], block["input"])
+        print("step", step, "<- tool says:", result)
+        messages.append({"role": "assistant",
+                         "content": response["content"]})
+        tool_result = {"type": "tool_result", "tool_use_id": block["id"],
+                       "content": json.dumps(result)}
+        if had_error:
+            tool_result["is_error"] = True
+        messages.append({"role": "user", "content": [tool_result]})
+    return "Gave up after " + str(max_steps) + " steps."
 
 
-GOAL = ("How many words are in the weather report for Paris, "
+goal = ("How many words are in the Paris weather report, "
         "and what is 17 * 23?")
+print("GOAL:", goal)
+answer = run_agent(goal, simulated_client.SimulatedClient(script=PLAN),
+                   max_steps=8)
+print("final answer:", answer)
 
-print("GOAL:", GOAL, "\n")
-answer = run_agent(GOAL, SimulatedAgentModel())
-print("\nfinal answer:", answer)
-
-# Guard-rail demo: the plan needs 4 model calls (3 tools + the final
-# text). With max_steps=2 the budget fires instead of hanging forever.
-print("\nSame goal, max_steps=2 -- watch the guard rail fire:")
-print("  ->", run_agent(GOAL, SimulatedAgentModel(), max_steps=2))
-
-# ------------------------------------------------------------------
-# QUESTIONS - try them yourself, then check answers/18_ai_agents.py
-# ------------------------------------------------------------------
-# Q1: Predict the trace - how many tool calls does the demo goal need
-#     before the final text answer, in what order, and what stops the
-#     model from calling get_weather forever?
-#
-# Q2: Spot the bug - inside the loop someone wrote
-#         result = FUNCTIONS[name](**args)
-#     with no try/except. A tool raises ValueError. What happens to
-#     the agent, and what should happen instead?
-#
-# Q3: Write code - build_tool_result(tool_use_id, content,
-#     is_error=False) returning the exact user-message dict the
-#     protocol expects, then print it for toolu_word_count /
-#     '{"words": 5}'.
+# Guard rail: the plan needs 4 calls, so max_steps=2 stops it safely.
+print("same goal, max_steps=2:")
+print(" ", run_agent(goal, simulated_client.SimulatedClient(script=PLAN),
+                     max_steps=2))

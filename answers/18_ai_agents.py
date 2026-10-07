@@ -1,186 +1,175 @@
 """
 Answers for 18_ai_agents - try the questions first!
-
-Each answer is a one-line why plus working code you can run.
-Everything is offline and keyless: the "model" is a rule-based
-SIMULATION returning the same dict shapes as the real anthropic API.
-Run: python answers/18_ai_agents.py
 """
 
 import json
+import sys
 
-# ------------------------------------------------------------------
-# Shared offline simulation helpers (same shapes as the real SDK)
-# ------------------------------------------------------------------
+sys.path.insert(0, "18_ai_agents")   # reuse the lesson's simulated client
+import simulated_client
+
+MODEL = simulated_client.MODEL
+
+# Same helpers as the lessons, same names.
 def get_weather(city):
-    return {"city": city, "report": "Overcast, 18C, light rain in Paris"}
+    return {"report": "Overcast, 18C, light rain in Paris"}
 
 
 def word_count(text):
     return {"words": len(text.split())}
 
 
-def calculator(a, b, operation):
-    match operation:
-        case "mul":
-            return {"result": a * b}
-        case "div" if b != 0:
-            return {"result": a / b}
-        case _:
-            raise ValueError(f"calculator cannot do {operation!r} (or / by 0)")
+def calculator(first, second, operation):
+    if operation == "mul":
+        return {"result": first * second}
+    if operation == "div" and second != 0:
+        return {"result": first / second}
+    raise ValueError("calculator cannot do " + operation)
 
 
 FUNCTIONS = {"get_weather": get_weather, "word_count": word_count,
              "calculator": calculator}
 
+TOOL_SCHEMAS = [
+    {"name": "get_weather",
+     "description": "Weather report for one city.",
+     "input_schema": {"type": "object",
+                      "properties": {"city": {"type": "string"}},
+                      "required": ["city"]}},
+    {"name": "calculator",
+     "description": "Multiply or divide two numbers.",
+     "input_schema": {"type": "object",
+                      "properties": {"first": {"type": "number"},
+                                     "second": {"type": "number"},
+                                     "operation": {"type": "string"}},
+                      "required": ["first", "second", "operation"]}},
+]
+
 
 def execute_tool(name, args):
-    """Allowlist + try/except: failures become (error, True) notes,
-    never crashes."""
     if name not in FUNCTIONS:
-        return f"Error: no tool named {name!r}", True
+        return "Error: no tool named " + name, True
     try:
         return FUNCTIONS[name](**args), False
-    except Exception as exc:
-        return f"Error: {exc}", True
-
-
-class ChainModel:
-    """SIMULATION planner: reads the conversation like a real model,
-    chaining get_weather -> word_count -> calculator."""
-
-    def create(self, messages, tools=None):
-        done = self._results(messages)
-        if "get_weather" not in done:
-            return self._wants("get_weather", {"city": "Paris"})
-        if "word_count" not in done:
-            return self._wants("word_count",
-                               {"text": done["get_weather"]["report"]})
-        if "calculator" not in done:
-            return self._wants("calculator",
-                               {"a": 17, "b": 23, "operation": "mul"})
-        n = done["word_count"]["words"]
-        product = done["calculator"]["result"]
-        return {"stop_reason": "end_turn",
-                "content": [{"type": "text",
-                             "text": f"The Paris weather report has {n} "
-                                     f"words, and 17 * 23 = {product}."}]}
-
-    @staticmethod
-    def _wants(name, tool_input):
-        return {"stop_reason": "tool_use",
-                "content": [{"type": "tool_use", "id": f"toolu_{name}",
-                             "name": name, "input": tool_input}]}
-
-    @staticmethod
-    def _results(messages):
-        asked, results = {}, {}
-        for msg in messages:
-            blocks = msg["content"] if isinstance(msg["content"], list) else []
-            for b in blocks:
-                if b["type"] == "tool_use":
-                    asked[b["id"]] = b["name"]
-                elif b["type"] == "tool_result":
-                    results[asked.get(b["tool_use_id"], "?")] = \
-                        json.loads(b["content"])
-        return results
+    except Exception as err:
+        return "Error: " + str(err), True
 
 
 # ------------------------------------------------------------------
 # tool_calling.py
 # ------------------------------------------------------------------
 
-# Q1: stop_reason is "tool_use" and content holds ONE block:
-#     {"type": "tool_use", "id": "toolu_001", "name": "get_weather",
-#      "input": {"city": "Paris"}}.
-# Why: the model has no weather data, so guessing text would be a
-# hallucination - instead it requests a run of your real function.
-first = ChainModel().create(
-    [{"role": "user", "content": "What is the weather in Paris?"}])
-print("Q1:", first["stop_reason"], first["content"][0])
+# Q1: stop_reason "tool_use" and ONE tool_use block. The model has
+#     no weather data, so instead of inventing text it asks you to
+#     run get_weather with {"city": "Paris"}.
+client = simulated_client.SimulatedClient(script=[
+    simulated_client.tool_response("get_weather", {"city": "Paris"},
+                                   "toolu_001"),
+])
+first_reply = client.create(model=MODEL, max_tokens=1024,
+                            messages=[{"role": "user",
+                                       "content": "Weather in Paris?"}])
+print("tool Q1:", first_reply["stop_reason"], first_reply["content"][0])
+# -> tool_use {'type': 'tool_use', 'id': 'toolu_001',
+#              'name': 'get_weather', 'input': {'city': 'Paris'}}
 
-
-# Q2: Two failure modes of a bare FUNCTIONS[name](**args):
-#     (1) hallucinated tool name -> KeyError crash (or worse, running
-#     something you never intended); (2) hallucinated argument ->
-#     TypeError: unexpected keyword argument. Fix: allowlist the name,
-#     check args against input_schema, wrap execution so failures
-#     return (error, is_error=True).
-print("\nQ2:")
-if "delete_files" in FUNCTIONS:            # the allowlist guard
+# Q2: (1) invented tool name -> KeyError crash, or runs something
+#     you never meant to ship; (2) invented argument -> TypeError.
+#     Fix: allowlist the name, check required args, try/except the
+#     call -- exactly what execute_tool does.
+if "delete_files" in FUNCTIONS:
     FUNCTIONS["delete_files"]()
 else:
-    print("  blocked: no tool named 'delete_files'")
+    print("tool Q2 blocked: no tool named 'delete_files'")
 try:
     FUNCTIONS["get_weather"](**{"city": "Paris", "unit": "kelvin"})
-except TypeError as exc:                   # what the unvalidated call does
-    print("  bare call:", exc)
-print("  validated:", execute_tool("get_weather", {"city": "Paris"}))
+except TypeError as err:
+    print("tool Q2 bare call:", err)
+print("tool Q2 validated:", execute_tool("get_weather",
+                                         {"city": "Paris"}))
 
 
-# Q3: word_count is just another tool - function + schema entry, run
-# by the same validated executor. Output: ({'words': 5}, False).
-def word_count_tool(text):
-    return {"words": len(text.split())}
-
-
+# Q3: A new tool is just a function plus a schema entry -- the same
+#     executor runs it. The word_count function is already defined
+#     above (same name as in the lessons), so registering the schema
+#     is all that is left.
 WORD_COUNT_SCHEMA = {"name": "word_count",
                      "description": "Count the words in a text.",
                      "input_schema": {"type": "object",
-                                      "properties": {"text": {"type": "string"}},
+                                      "properties": {"text":
+                                                     {"type": "string"}},
                                       "required": ["text"]}}
-FUNCTIONS["word_count"] = word_count_tool
-print("\nQ3:", execute_tool("word_count",
-                            {"text": "agents use tools in loops"}))
-
+FUNCTIONS["word_count"] = word_count
+TOOL_SCHEMAS.append(WORD_COUNT_SCHEMA)
+print("tool Q3:", execute_tool("word_count",
+                               {"text": "agents use tools"}))
+# -> ({'words': 3}, False)
 
 # ------------------------------------------------------------------
 # agent_loop.py
 # ------------------------------------------------------------------
 
-# Q1: THREE tool calls, in this order: get_weather -> word_count ->
-#     calculator, then a text final answer (4 model calls total).
-#     Nothing stops a real model from re-calling a tool forever -
-#     YOUR max_steps budget does, returning "Gave up..." instead.
-def run_agent(model, goal, max_steps=8):
+# Q1: THREE tool calls -- get_weather -> word_count -> calculator --
+#     then the text answer (4 model calls in total). Nothing stops a
+#     real model from re-calling tools forever; YOUR max_steps does.
+PLAN = [
+    simulated_client.tool_response("get_weather", {"city": "Paris"},
+                                   "toolu_001"),
+    simulated_client.tool_response(
+        "word_count", {"text": "Overcast, 18C, light rain in Paris"},
+        "toolu_002"),
+    simulated_client.tool_response(
+        "calculator", {"first": 17, "second": 23, "operation": "mul"},
+        "toolu_003"),
+    simulated_client.text_response(
+        "The Paris report has 6 words, and 17 * 23 = 391."),
+]
+
+
+def run_agent(goal, agent_client, max_steps):
     messages = [{"role": "user", "content": goal}]
     for step in range(1, max_steps + 1):
-        response = model.create(messages)
+        response = agent_client.create(model=MODEL, max_tokens=1024,
+                                       messages=messages,
+                                       tools=TOOL_SCHEMAS)
         block = response["content"][0]
         if response["stop_reason"] != "tool_use":
             return block["text"]
-        result, is_error = execute_tool(block["name"], block["input"])
-        print(f"  step {step}: {block['name']}({block['input']}) -> {result}")
-        messages.append({"role": "assistant", "content": response["content"]})
-        messages.append({"role": "user", "content": [{
-            "type": "tool_result", "tool_use_id": block["id"],
-            "content": json.dumps(result),
-            **({"is_error": True} if is_error else {})}]})
-    return f"Gave up after {max_steps} steps."
+        result, had_error = execute_tool(block["name"], block["input"])
+        print("  step", step, ":", block["name"], "->", result)
+        messages.append({"role": "assistant",
+                         "content": response["content"]})
+        tool_result = {"type": "tool_result", "tool_use_id": block["id"],
+                       "content": json.dumps(result)}
+        if had_error:
+            tool_result["is_error"] = True
+        messages.append({"role": "user", "content": [tool_result]})
+    return "Gave up after " + str(max_steps) + " steps."
 
 
-print("\nQ1 trace:")
-goal = ("How many words are in the weather report for Paris, "
+goal = ("How many words are in the Paris weather report, "
         "and what is 17 * 23?")
-print(" ", run_agent(ChainModel(), goal))
+print("loop Q1 trace:")
+print(" ", run_agent(goal,
+                     simulated_client.SimulatedClient(script=PLAN),
+                     max_steps=8))
 
-
-# Q2: The bare call raises out of run_agent - the exception kills the
-#     WHOLE agent and the model never learns why the tool failed.
-#     Instead, catch it in the executor and feed the error back as an
-#     is_error tool_result, so the model can change course.
-print("\nQ2:")
+# Q2: The bare call raises out of the loop -- the whole agent dies
+#     and the model never learns the tool failed. Catch it in
+#     execute_tool instead and send the error back as an is_error
+#     result, so the model can change course.
 try:
-    FUNCTIONS["calculator"](**{"a": 1, "b": 0, "operation": "div"})
-except ValueError as exc:
-    print("  bare call raises ->", exc)
-print("  as observation ->",
-      execute_tool("calculator", {"a": 1, "b": 0, "operation": "div"}))
+    FUNCTIONS["calculator"](**{"first": 1, "second": 0,
+                               "operation": "div"})
+except ValueError as err:
+    print("loop Q2 bare call raises ->", err)
+print("loop Q2 as observation ->",
+      execute_tool("calculator", {"first": 1, "second": 0,
+                                  "operation": "div"}))
 
 
-# Q3: build_tool_result assembles the exact user message the protocol
-#     expects - tool_use_id is the link that routes your answer back
-#     to the model's request; is_error only appears when set.
+# Q3: tool_use_id routes your answer back to the model's request;
+#     is_error only appears when set.
 def build_tool_result(tool_use_id, content, is_error=False):
     block = {"type": "tool_result", "tool_use_id": tool_use_id,
              "content": content}
@@ -189,7 +178,11 @@ def build_tool_result(tool_use_id, content, is_error=False):
     return {"role": "user", "content": [block]}
 
 
-print("\nQ3:", build_tool_result("toolu_word_count", '{"words": 5}'))
-print("   error case:",
-      build_tool_result("toolu_calculator", "Error: cannot divide by 0",
+print("loop Q3:", build_tool_result("toolu_002", '{"words": 6}'))
+print("loop Q3 error:",
+      build_tool_result("toolu_003", "Error: cannot divide by 0",
                         is_error=True))
+
+# ------------------------------------------------------------------
+# Run: python answers/18_ai_agents.py
+# ------------------------------------------------------------------
