@@ -1,12 +1,9 @@
 """
 Solution for Project 04 - Bank Account System (OOP).
 
-Run it with:
+Same classes, functions and demo as the starter in 99_projects/,
+fully implemented. Run it with:
     python answers/projects/project_04_bank_system_solution.py
-
-A scripted demo that opens accounts, moves money, overdraws on
-purpose (to show the custom exception), pays interest and prints
-a transaction history.
 """
 
 from __future__ import annotations
@@ -19,8 +16,7 @@ class InsufficientFundsError(Exception):
 class Account:
     """A single bank account with a validated balance and a history."""
 
-    bank_name = "Python National Bank"  # class variable: shared by all
-    account_count = 0                   # stretch: every account ever made
+    account_count = 0  # stretch: every account ever created
 
     def __init__(self, owner: str, balance: float = 0.0):
         if balance < 0:
@@ -49,7 +45,7 @@ class Account:
             raise ValueError("Withdrawal must be a positive amount.")
         if amount > self._balance:
             raise InsufficientFundsError(
-                f"{self.owner} cannot withdraw ${amount:,.2f}: "
+                f"Cannot withdraw ${amount:,.2f}: "
                 f"the balance is only ${self._balance:,.2f}."
             )
         self._balance -= amount
@@ -57,10 +53,9 @@ class Account:
         return self._balance
 
     def _record(self, kind: str, amount: float) -> None:
-        """Append one line to the transaction history."""
-        self.history.append(
-            {"kind": kind, "amount": amount, "balance": self._balance}
-        )
+        """Given: appends one line to the transaction history."""
+        self.history.append({"kind": kind, "amount": amount,
+                             "balance": self._balance})
 
     def __str__(self) -> str:
         return f"{self.owner}: ${self._balance:,.2f}"
@@ -80,7 +75,7 @@ class SavingsAccount(Account):
     interest_rate = 0.03  # class variable: 3 percent
 
     def add_interest(self) -> float:
-        """Pay interest on the current balance; returns the interest."""
+        """Add balance * interest_rate, record it, return the interest."""
         interest = self._balance * self.interest_rate
         self._balance += interest
         self._record("interest", interest)
@@ -88,91 +83,82 @@ class SavingsAccount(Account):
 
 
 class Bank:
-    """Manages many accounts, keyed by the (lowercased) owner name."""
+    """Manages many accounts in a dict keyed by owner name."""
 
     def __init__(self) -> None:
         self.accounts: dict[str, Account] = {}
 
     def add_account(self, account: Account) -> Account:
+        """Store the account under its lowercased owner name."""
         self.accounts[account.owner.lower()] = account
         return account
 
     def get_account(self, name: str) -> Account:
+        """Return the account, or raise KeyError when it is missing."""
         key = name.strip().lower()
         if key not in self.accounts:
-            raise KeyError(f"No account for '{name}' at {Account.bank_name}.")
+            raise KeyError(f"No account for '{name}'.")
         return self.accounts[key]
 
     def total_holdings(self) -> float:
+        """The sum of every account's balance."""
         return sum(account.balance for account in self.accounts.values())
 
     def __len__(self) -> int:
         return len(self.accounts)
 
 
-def print_history(account: Account) -> None:
-    """Print every transaction of one account."""
-    print(f"\nTransaction history for {account.owner}:")
-    for number, entry in enumerate(account.history, start=1):
-        print(f"  {number}. {entry['kind']:<8} ${entry['amount']:>8,.2f}"
-              f"   balance ${entry['balance']:>9,.2f}")
-
-
 def main():
     print("=" * 50)
-    print(f"  Welcome to {Account.bank_name} -- solution demo")
+    print("  BANK ACCOUNT SYSTEM -- solution demo")
     print("=" * 50)
 
     bank = Bank()
     alice = bank.add_account(Account("Alice", 100))
     bob = bank.add_account(SavingsAccount("Bob", 250))
 
-    print(f"\n1) The bank manages {len(bank)} account(s).")
+    print(f"\n1) accounts in the bank: {len(bank)}")
     print("   repr(alice) ->", repr(alice))
     print("   str(alice)  ->", alice)
 
-    print("\n2) Deposits and withdrawals:")
-    alice.deposit(50)
-    bob.withdraw(50)
-    print(f"   {alice}")
-    print(f"   {bob}")
+    print("\n2) money movement:")
+    print("   Alice deposits 50 ->", alice.deposit(50))
+    print("   Bob withdraws 50  ->", bob.withdraw(50))
 
-    print("\n3) Overdrawing raises the custom exception:")
+    print("\n3) overdrawing raises the custom exception:")
     try:
         alice.withdraw(10_000)
     except InsufficientFundsError as exc:
-        print(f"   InsufficientFundsError: {exc}")
+        print("   caught:", exc)
 
-    print("\n4) Bad amounts raise ValueError:")
+    print("\n4) bad amounts raise ValueError:")
     try:
         bob.deposit(-20)
     except ValueError as exc:
-        print(f"   ValueError: {exc}")
+        print("   caught:", exc)
 
-    print("\n5) Savings accounts earn interest "
-          f"({SavingsAccount.interest_rate:.0%}):")
+    print(f"\n5) savings interest ({SavingsAccount.interest_rate:.0%}):")
     earned = bob.add_interest()
     print(f"   Bob earned ${earned:.2f} -> {bob}")
 
-    print("\n6) isinstance shows the family tree:")
-    print("   isinstance(bob, SavingsAccount):", isinstance(bob, SavingsAccount))
-    print("   isinstance(bob, Account)       :", isinstance(bob, Account))
+    print("\n6) equality compares owner AND balance:")
+    print("   alice == Account('Alice', 150) ->",
+          alice == Account("Alice", 150))
+    print("   alice == bob                   ->", alice == bob)
 
-    print("\n7) __eq__ compares owner AND balance:")
-    twin = Account("Alice", alice.balance)
-    print("   alice == twin (same owner, same balance):", alice == twin)
-    print("   alice == bob                            :", alice == bob)
+    print("\n7) bank totals:")
+    print(f"   total holdings -> ${bank.total_holdings():,.2f}")
+    print(f"   accounts ever opened -> {Account.account_count}")
 
-    print("\n8) Unknown customers are refused:")
+    print("\n8) transaction history for Alice:")
+    for number, entry in enumerate(alice.history, start=1):
+        print(f"   {number}. {entry['kind']:<8} ${entry['amount']:>7,.2f}"
+              f"  balance ${entry['balance']:>8,.2f}")
+
     try:
         bank.get_account("Carol")
     except KeyError as exc:
-        print("   KeyError:", exc)
-
-    print_history(alice)
-
-    print(f"\n9) Total holdings across the bank: ${bank.total_holdings():,.2f}")
-    print(f"   Accounts ever opened: {Account.account_count}")
+        print("\n9) unknown customer:", exc)
 
 
 if __name__ == "__main__":

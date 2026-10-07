@@ -11,13 +11,17 @@ and every few modules you build a real **Project**.
 
 ## How Each Lesson Works
 
-Every `.py` file is one bite-sized lesson with three parts:
+Every `.py` file is one bite-sized lesson. The header always has the
+same three parts:
 
 | Part | What it gives you |
 | :--- | :--- |
 | **SCENARIO** | A real-world mini-story that motivates the topic |
-| **TOPIC** | Short explanation + runnable example code |
-| **QUESTIONS** | 3-5 exercises (predict the output, spot the bug, write code) |
+| **TOPIC** | Up to 4 short bullets with runnable example code |
+| **QUESTIONS** | Exactly 3: predict the output, spot the bug, write code |
+
+The questions live once in the header (a few advanced lessons, 16-18,
+add one extra question) — there is no repeated block at the bottom.
 
 **How to study a lesson:**
 

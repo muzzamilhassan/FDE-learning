@@ -1,124 +1,83 @@
 """
 Solution for Project 09 - Mini Agent with Tools.
 
-Run it with:
+Same registry, tools, executor and loop as the starter in
+99_projects/, fully implemented, plus the executor abuse demo.
+100% offline: the policy is simulated with if-rules. Run it with:
     python answers/projects/project_09_mini_agent_solution.py
-
-Builds the classic agent loop with three local tools (a no-eval
-calculator, a word counter, a unit converter), a defensive executor
-that survives unknown tools and bad arguments, and a SIMULATED policy
-(if-rules) that decides the next tool call. Comments show the exact
-shapes of a real LLM tool-use exchange: tools in the request,
-tool_use block back, tool_result message returned. 100% offline.
 """
 
 from __future__ import annotations
 
-import ast
 import json
-import operator
-import re
 from textwrap import indent
 
 DEMO_GOAL = (
     'Count the words in "Good morning and welcome to PulseFit", then '
-    "tell me what is 12 * 45 + 5, and convert 2.5 km to miles."
+    "tell me what is 12 * 45, and convert 2.5 km to miles."
 )
 
 # ------------------------------------------------------------------
-# The three tools
+# Task 2: the three tools (defined first, so task 1 can register them)
 # ------------------------------------------------------------------
 
-_ALLOWED_CHARS = set("0123456789+-*/(). ")
-
-_OPS = {  # ast node type -> the function that computes it
-    ast.Add: operator.add,
-    ast.Sub: operator.sub,
-    ast.Mult: operator.mul,
-    ast.Div: operator.truediv,
-}
+ALLOWED_OPERATIONS = ("add", "sub", "mul", "div")
 
 LENGTH_TO_M = {"mm": 0.001, "cm": 0.01, "m": 1.0, "km": 1000.0,
                "inch": 0.0254, "ft": 0.3048, "mile": 1609.344}
 WEIGHT_TO_G = {"g": 1.0, "kg": 1000.0, "lb": 453.592, "oz": 28.3495}
 
 
-def _eval_node(node: ast.AST) -> float:
-    """Walk the parse tree; allow ONLY numbers, unary minus and + - * /."""
-    if isinstance(node, ast.Expression):
-        return _eval_node(node.body)
-    if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
-        return float(node.value)
-    if isinstance(node, ast.BinOp) and type(node.op) in _OPS:
-        return _OPS[type(node.op)](_eval_node(node.left), _eval_node(node.right))
-    if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.UAdd, ast.USub)):
-        value = _eval_node(node.operand)
-        return -value if isinstance(node.op, ast.USub) else value
-    raise ValueError(f"not allowed in an expression: {type(node).__name__}")
-
-
-def safe_calculator(expression: str) -> float:
-    """Task 3: math without eval -- whitelist, parse, walk."""
-    if not isinstance(expression, str):
-        raise ValueError("expression must be a string")
-    illegal = set(expression) - _ALLOWED_CHARS
-    if illegal:
-        raise ValueError(f"illegal characters in expression: {''.join(sorted(illegal))!r}")
-    try:
-        tree = ast.parse(expression, mode="eval")  # PARSE it, never exec it
-    except SyntaxError as exc:
-        raise ValueError(f"not a valid expression: {exc.msg}") from exc
-    return float(_eval_node(tree))
+def calculator(a: float, b: float, operation: str) -> float:
+    """Two numbers, one operation from the allowlist. Nothing else."""
+    if operation not in ALLOWED_OPERATIONS:
+        raise ValueError(f"calculator cannot do {operation!r} "
+                         f"(allowed: {', '.join(ALLOWED_OPERATIONS)})")
+    if operation == "add":
+        return a + b
+    if operation == "sub":
+        return a - b
+    if operation == "mul":
+        return a * b
+    return a / b  # "div": a ZeroDivisionError is the executor's problem
 
 
 def word_count(text: str) -> int:
-    """Task 4: whitespace-separated words."""
+    """Number of whitespace-separated words."""
     return len(text.split())
 
 
-def _canonical(unit: str, table: dict[str, float]) -> str | None:
-    """Look up a unit name, tolerating a plain English plural (miles -> mile)."""
-    unit = unit.strip().lower()
-    if unit in table:
-        return unit
-    if unit.endswith("s") and unit[:-1] in table:
-        return unit[:-1]
-    return None
-
-
 def unit_convert(value: float, from_unit: str, to_unit: str) -> float:
-    """Task 4: from_unit -> base unit -> to_unit, within one family.
-
-    Users (and LLMs) say "miles" and "feet", not just "mile" and "ft",
-    so lookups tolerate plurals. Mixing families (km -> kg) raises.
-    """
+    """from_unit -> base unit -> to_unit, within one family."""
     for table in (LENGTH_TO_M, WEIGHT_TO_G):
-        source = _canonical(from_unit, table)
-        target = _canonical(to_unit, table)
-        if source and target:
-            return value * table[source] / table[target]
+        if from_unit in table and to_unit in table:
+            return value * table[from_unit] / table[to_unit]
     raise ValueError(f"cannot convert {from_unit!r} to {to_unit!r} "
-                     f"(length: {sorted(LENGTH_TO_M)}; weight: {sorted(WEIGHT_TO_G)})")
+                     f"(length: {sorted(LENGTH_TO_M)}; "
+                     f"weight: {sorted(WEIGHT_TO_G)})")
 
 
 # ------------------------------------------------------------------
-# Task 1-2: registry + schemas (the real request shape)
+# Task 1: the registry and the schemas (the real request shape)
 # ------------------------------------------------------------------
 
-TOOL_REGISTRY: dict = {
-    "safe_calculator": safe_calculator,
+TOOL_REGISTRY = {
+    "calculator": calculator,
     "word_count": word_count,
     "unit_convert": unit_convert,
 }
 
 TOOL_SCHEMAS: list[dict] = [
     {
-        "name": "safe_calculator",
-        "description": "Evaluate a math expression made of numbers, "
-                       "+ - * / and parentheses. No letters allowed.",
+        "name": "calculator",
+        "description": "Add, subtract, multiply or divide two numbers.",
         "input_schema": {"type": "object",
-                         "properties": {"expression": {"type": "string"}},
-                         "required": ["expression"]},
+                         "properties": {"a": {"type": "number"},
+                                        "b": {"type": "number"},
+                                        "operation": {"type": "string",
+                                                      "enum": ["add", "sub",
+                                                               "mul", "div"]}},
+                         "required": ["a", "b", "operation"]},
     },
     {
         "name": "word_count",
@@ -141,7 +100,7 @@ TOOL_SCHEMAS: list[dict] = [
 
 
 # ------------------------------------------------------------------
-# Task 5: the defensive executor
+# Task 3: the defensive executor
 # ------------------------------------------------------------------
 
 def execute_tool(name: str, tool_input: dict) -> dict:
@@ -159,56 +118,30 @@ def execute_tool(name: str, tool_input: dict) -> dict:
 
 
 # ------------------------------------------------------------------
-# Task 6: the policy -- SIMULATED; real shape in the docstring
+# Given: the SIMULATED policy and the final-answer composer
 # ------------------------------------------------------------------
 
 def decide_next_action(goal: str, history: list[dict]) -> dict | None:
-    """Return the next tool call {"id", "name", "input"} or None when done.
-
-    IN REAL LIFE (module 18) this whole function is ONE API call:
-    you send TOOL_SCHEMAS + the conversation, and the model replies
-    with a tool_use content block such as:
-        {"type": "tool_use", "id": "toolu_01abc", "name": "safe_calculator",
-         "input": {"expression": "12 * 45 + 5"}}
-    You run the tool and send back a user message with a tool_result
-    block: {"type": "tool_result", "tool_use_id": "toolu_01abc",
-    "content": "545", "is_error": false} -- until the model answers
-    in plain text instead (stop_reason "end_turn").
-    """
+    """SIMULATED policy: simple if-rules on what already ran. (The
+    real API shape is in the starter's docstring for this function.)"""
     done = {step["name"] for step in history if step["type"] == "tool_use"}
-    next_id = f"toolu_{sum(step['type'] == 'tool_use' for step in history) + 1:02d}"
+    next_id = (f"toolu_{sum(1 for step in history
+                            if step['type'] == 'tool_use') + 1:02d}")
 
-    candidates: list[tuple[int, dict]] = []  # (position in goal, action)
-
-    quoted = re.search(r'"(.+?)"', goal)
-    if quoted and "word_count" not in done:
-        candidates.append((quoted.start(),
-                           {"id": next_id, "name": "word_count",
-                            "input": {"text": quoted.group(1)}}))
-
-    math = re.search(r"what is ([\d\s.+\-*/]+)", goal)
-    if math and "safe_calculator" not in done:
-        candidates.append((math.start(),
-                           {"id": next_id, "name": "safe_calculator",
-                            "input": {"expression": math.group(1).strip()}}))
-
-    convert = re.search(r"convert\s+([\d.]+)\s*([a-z]+)\s+(?:to|in)\s+([a-z]+)",
-                        goal, re.IGNORECASE)
-    if convert and "unit_convert" not in done:
-        candidates.append((convert.start(),
-                           {"id": next_id, "name": "unit_convert",
-                            "input": {"value": float(convert.group(1)),
-                                      "from_unit": convert.group(2),
-                                      "to_unit": convert.group(3)}}))
-
-    if not candidates:
-        return None
-    candidates.sort(key=lambda pair: pair[0])  # earliest mention first
-    return candidates[0][1]
+    if "word_count" not in done:
+        return {"id": next_id, "name": "word_count",
+                "input": {"text": "Good morning and welcome to PulseFit"}}
+    if "calculator" not in done:
+        return {"id": next_id, "name": "calculator",
+                "input": {"a": 12, "b": 45, "operation": "mul"}}
+    if "unit_convert" not in done:
+        return {"id": next_id, "name": "unit_convert",
+                "input": {"value": 2.5, "from_unit": "km", "to_unit": "mile"}}
+    return None
 
 
-def compose_final_answer(goal: str, history: list[dict]) -> str:
-    """Also simulated: in real life the model writes this sentence."""
+def compose_final_answer(history: list[dict]) -> str:
+    """One line per finished step. (The model writes this in real life.)"""
     parts = []
     for step in history:
         if step["type"] != "tool_result":
@@ -225,7 +158,7 @@ def compose_final_answer(goal: str, history: list[dict]) -> str:
 
 
 # ------------------------------------------------------------------
-# Task 7: the loop
+# Task 4: the loop
 # ------------------------------------------------------------------
 
 def run_agent(goal: str, max_steps: int = 6) -> str:
@@ -236,15 +169,11 @@ def run_agent(goal: str, max_steps: int = 6) -> str:
         action = decide_next_action(goal, history)
         if action is None:
             print(f"\n[step {step_number}] policy: goal satisfied -> stop")
-            return compose_final_answer(goal, history)
+            return compose_final_answer(history)
         print(f"\n[step {step_number}] tool_use : id={action['id']} "
               f"{action['name']} {action['input']}")
         outcome = execute_tool(action["name"], action["input"])
         print(f"[step {step_number}] result   : {outcome}")
-        # Real life: append these two messages, then call the model again --
-        #   {"role": "assistant", "content": [<the tool_use block>]}
-        #   {"role": "user", "content": [{"type": "tool_result",
-        #       "tool_use_id": action["id"], "content": str(outcome)}]}
         history.append({"type": "tool_use", **action})
         history.append({"type": "tool_result", "name": action["name"],
                         "result": outcome})
@@ -253,11 +182,13 @@ def run_agent(goal: str, max_steps: int = 6) -> str:
 
 
 def main() -> None:
-    print("MINI AGENT WITH TOOLS -- solution")
+    print("=" * 58)
+    print("  MINI AGENT WITH TOOLS -- solution")
+    print("=" * 58)
 
     print("\nPart 1: tool registry")
     for name, function in TOOL_REGISTRY.items():
-        print(f"  {name:<16} -> {function.__name__}()")
+        print(f"  {name:<14} -> {function.__name__}()")
 
     print("\nPart 2: tool schemas (what a real tool-use request sends)")
     print(indent(json.dumps(TOOL_SCHEMAS, indent=2), "  "))
@@ -266,8 +197,8 @@ def main() -> None:
     abuse = [
         ("fly_to_moon", {}),
         ("word_count", {"words": 3}),
-        ("safe_calculator", {"expression": "5 / 0"}),
-        ("safe_calculator", {"expression": "__import__('os').listdir()"}),
+        ("calculator", {"a": 5, "b": 0, "operation": "div"}),
+        ("calculator", {"a": 1, "b": 2, "operation": "exit()"}),
         ("unit_convert", {"value": 2.5, "from_unit": "km", "to_unit": "kg"}),
     ]
     for name, tool_input in abuse:
@@ -278,8 +209,7 @@ def main() -> None:
     final = run_agent(DEMO_GOAL)
     print(f"\n{final}")
 
-    print("\nPolicy, executor, history, leash: that is every agent ever.")
-    print("Swap the if-rules for a real LLM with TOOL_SCHEMAS attached,")
+    print("\nSwap the if-rules for a real LLM with TOOL_SCHEMAS attached,")
     print("and this same loop runs for real.")
 
 

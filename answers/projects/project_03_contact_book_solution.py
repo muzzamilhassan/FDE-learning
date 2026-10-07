@@ -1,14 +1,10 @@
 """
 Solution for Project 03 - Contact Book.
 
-Run it with:
+Same functions and demo as the starter in 99_projects/, fully
+implemented, plus the ContactError demos. Contacts are saved to
+contacts.json next to this file. Run it with:
     python answers/projects/project_03_contact_book_solution.py
-
-Instead of an interactive menu it runs a scripted demo that
-exercises every feature, so you can see the whole project work
-in one go. The contacts are saved to contacts.json next to this
-file. Stretch idea: wrap the features in a while-loop menu like
-project 02.
 """
 
 import json
@@ -22,7 +18,7 @@ class ContactError(Exception):
 
 
 def add_contact(book, name, phone, email="", category="friend"):
-    """Add a contact dict to the book (keyed by lowercase name)."""
+    """Add a contact dict to the book; its key is name.strip().lower()."""
     key = name.strip().lower()
     if not key:
         raise ContactError("A contact needs a name.")
@@ -39,7 +35,7 @@ def add_contact(book, name, phone, email="", category="friend"):
 
 
 def find_contact(book, name):
-    """Case-insensitive lookup; raises ContactError when missing."""
+    """Case-insensitive lookup; raise ContactError when unknown."""
     key = name.strip().lower()
     if key not in book:
         raise ContactError(f"No contact named '{name}'.")
@@ -47,19 +43,8 @@ def find_contact(book, name):
 
 
 def list_contacts(book):
-    """The contact dicts, sorted by name (case-insensitive)."""
+    """The contact dicts, sorted by name."""
     return sorted(book.values(), key=lambda contact: contact["name"].lower())
-
-
-def update_contact(book, name, **fields):
-    """Update only the fields that were passed in; returns the contact."""
-    contact = find_contact(book, name)  # raises ContactError if missing
-    allowed = {"phone", "email", "category"}
-    for field, value in fields.items():
-        if field not in allowed:
-            raise ContactError(f"Cannot update unknown field '{field}'.")
-        contact[field] = value
-    return contact
 
 
 def delete_contact(book, name):
@@ -71,28 +56,37 @@ def delete_contact(book, name):
     return True
 
 
+def update_contact(book, name, **fields):
+    """Update only the fields that were passed in; returns the contact."""
+    contact = find_contact(book, name)  # raises ContactError if missing
+    for field, value in fields.items():
+        contact[field] = value
+    return contact
+
+
 def category_stats(book):
-    """{category: number_of_contacts} via a dict comprehension."""
+    """{category: how_many_contacts} via a dict comprehension."""
     return {
-        category: sum(1 for c in book.values() if c["category"] == category)
-        for category in {c["category"] for c in book.values()}
+        category: sum(1 for contact in book.values()
+                      if contact["category"] == category)
+        for category in {contact["category"] for contact in book.values()}
     }
 
 
 def save_contacts(book, path=DATA_FILE):
-    """Write the contacts as a JSON list."""
+    """Write the contacts as a JSON list to `path`."""
     with path.open("w", encoding="utf-8") as f:
         json.dump(list(book.values()), f, indent=2)
 
 
 def load_contacts(path=DATA_FILE):
-    """Rebuild the book from JSON; missing/broken file -> empty dict."""
+    """Rebuild the book from JSON; a missing or broken file = empty dict."""
     if not path.exists():
         return {}
     try:
         with path.open("r", encoding="utf-8") as f:
             contacts = json.load(f)
-        return {c["name"].lower(): c for c in contacts}
+        return {contact["name"].lower(): contact for contact in contacts}
     except (json.JSONDecodeError, KeyError, TypeError, OSError):
         print(f"  Warning: could not read {path.name}, starting fresh.")
         return {}
@@ -113,43 +107,41 @@ def main():
 
     book = load_contacts()
     book.clear()  # demo only: start from scratch so every run is the same
+
     add_contact(book, "Ada Lovelace", "555-0101", "ada@example.com",
                 category="work")
     add_contact(book, "Grace Hopper", "555-0102", category="work")
     add_contact(book, "Alan Turing", "555-0103")
-    add_contact(book, "Mary Jackson", "555-0104", category="family")
-    print(f"   the book now holds {len(book)} contacts")
+    print(f"\n1) the book now holds {len(book)} contact(s)")
 
-    print("\n2) Duplicates are refused (custom exception + try/except):")
+    print("\n2) duplicates are refused (custom exception):")
     try:
         add_contact(book, "ada lovelace", "555-9999")
     except ContactError as exc:
         print(f"   ContactError: {exc}")
 
-    print("\n3) Case-insensitive search, plus a missing name:")
-    try:
-        print("   found:", find_contact(book, "GRACE hopper"))
-    except ContactError as exc:
-        print(f"   ContactError: {exc}")
+    print("\n3) find ignores case, unknown names raise:")
+    print("   found:", find_contact(book, "GRACE hopper")["name"])
     try:
         find_contact(book, "Nobody")
     except ContactError as exc:
         print(f"   ContactError: {exc}")
 
-    print("\n4) Updating Alan (only the given fields change):")
+    print("\n4) update_contact('Alan Turing', phone=..., category=...)")
     update_contact(book, "Alan Turing", phone="555-9999", category="mentor")
 
-    show(book, "5) All contacts, sorted by name:")
+    show(book, "5) all contacts, sorted by name:")
 
-    print("\n6) Contacts per category (dict comprehension):")
-    for category, count in sorted(category_stats(book).items()):
-        print(f"   {category:<8} {count}")
+    print("\n6) contacts per category:",
+          dict(sorted(category_stats(book).items())))
 
-    print("\n7) Deleting Grace ->", delete_contact(book, "Grace Hopper"))
-    print("   Deleting a ghost ->", delete_contact(book, "Nobody"))
+    print("\n7) delete_contact('Grace Hopper') ->",
+          delete_contact(book, "Grace Hopper"))
+    print("   delete_contact('Nobody')       ->",
+          delete_contact(book, "Nobody"))
 
     save_contacts(book)
-    print(f"\nSaved {len(book)} contacts to {DATA_FILE.name}. Done!")
+    print(f"\n8) book saved to {DATA_FILE.name} -- done!")
 
 
 if __name__ == "__main__":

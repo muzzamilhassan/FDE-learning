@@ -2,53 +2,37 @@
 =====================================================================
 PROJECT: Bank Account System  (Difficulty: intermediate-advanced)
 =====================================================================
-
 SCENARIO
 --------
 A coding-bootcamp friend wants a tiny teaching bank for her students:
 real accounts, a savings account that pays interest, helpful error
-messages when someone overdrafts, and a clean transaction history
-per account. You will build the engine behind it with classes -- the
-same shapes you would meet in a real banking backend, just smaller.
+messages when someone overdrafts, and a transaction history per
+account. You build the engine behind it with classes.
 
 WHAT YOU WILL PRACTICE
 ----------------------
-- Classes, __init__ and self (from module 05)
-- @property with validation (from module 05)
-- Dunder methods: __str__, __repr__, __eq__, __len__ (from module 05)
-- Inheritance and isinstance (from module 05)
-- Class variables shared by all instances (from module 05)
-- Custom exceptions (from module 06)
+- Classes, __init__, self and @property
+- Dunder methods: __str__, __repr__, __eq__, __len__
+- Inheritance and class variables
+- A custom exception
 
 YOUR TASKS
 ----------
-1. Finish Account.__init__: store the owner and the starting balance
-   as a hidden self._balance, and start an empty self.history list.
-   Refuse a negative starting balance with ValueError.
-2. Turn balance into a read-only @property that returns self._balance.
-3. deposit(amount): raise ValueError for amount <= 0, otherwise add
-   to the balance and record the transaction with self._record().
-4. withdraw(amount): raise InsufficientFundsError (with a helpful
-   message!) when the balance is too small; otherwise subtract and
-   record. Also raise ValueError for amount <= 0.
-5. Write __str__ (friendly, like "Alice: $150.00"), __repr__ (for
-   debugging) and __eq__ (equal when owner AND balance match; use
-   isinstance first).
-6. SavingsAccount.add_interest(): add balance * interest_rate to the
-   balance and record it. interest_rate is a class variable.
-7. Finish the Bank class: add_account (store by owner name in
-   self.accounts), get_account (raise KeyError with a nice message),
-   total_holdings (sum of all balances) and __len__ (number of
-   accounts).
-8. Stretch: a class variable account_count that counts every Account
-   ever created.
+1. Finish Account.__init__: refuse a negative starting balance, then
+   store owner, a hidden _balance and an empty history list. Make
+   balance a read-only @property.
+2. Write deposit() and withdraw(): validate the amount, raise
+   InsufficientFundsError before overdrawing, and record every
+   transaction with self._record().
+3. Add __str__, __repr__ and __eq__ to Account.
+4. Write SavingsAccount.add_interest() and finish the Bank class:
+   add_account, get_account, total_holdings and __len__.
+(Optional stretch: a class variable account_count that counts every
+account ever created.)
 
 STARTER CODE
 ------------
-Run the demo below with:
-    python 99_projects/project_04_bank_system.py
-
-Every "TODO: ..." line disappears as you implement that part.
+Run with: python 99_projects/project_04_bank_system.py
 A full solution is in answers/projects/.
 =====================================================================
 """
@@ -56,19 +40,16 @@ A full solution is in answers/projects/.
 
 class InsufficientFundsError(Exception):
     """Raised when a withdrawal would overdraw an account."""
-    # Given for free: raising it is your job in withdraw().
 
 
 class Account:
     """A single bank account with a validated balance and a history."""
 
-    # TODO 8 (stretch): add a class variable account_count = 0 here and
-    # increase it inside __init__.
+    # Stretch: add `account_count = 0` here and raise it in __init__.
 
     def __init__(self, owner, balance=0.0):
-        # TODO 1: refuse a negative starting balance (raise ValueError),
-        # then store self.owner and self._balance (hidden attribute).
-        # self.history is provided for you:
+        # TODO 1: raise ValueError for a negative balance, then store
+        # self.owner, self._balance and an empty self.history list.
         print(f"TODO: flesh out Account.__init__ for {owner!r}")
         self.owner = owner
         self._balance = balance
@@ -76,54 +57,39 @@ class Account:
 
     @property
     def balance(self):
-        """
-        The only public way to read the balance.
-        TODO 2: just `return self._balance` (read-only on purpose).
-        """
+        """The only public way to read the balance (read-only on purpose)."""
         print("TODO: implement the balance property")
         return self._balance
 
     def deposit(self, amount):
-        """
-        TODO 3: amount <= 0 -> ValueError. Otherwise add it to the
-        balance, call self._record("deposit", amount) and return
-        the new balance.
-        """
+        """TODO 2: amount <= 0 -> ValueError; else add, record, return."""
         print("TODO: implement Account.deposit()")
         return self._balance
 
     def withdraw(self, amount):
-        """
-        TODO 4: amount <= 0 -> ValueError. When amount is more than
-        the balance, raise:
-            InsufficientFundsError(f"Cannot withdraw ${amount:.2f}: "
-                                   f"balance is ${self._balance:.2f}.")
-        Otherwise subtract, record and return the new balance.
-        """
+        """TODO 2: amount <= 0 -> ValueError; too big -> raise
+        InsufficientFundsError with a helpful message; else subtract,
+        record, return."""
         print("TODO: implement Account.withdraw()")
         return self._balance
 
     def _record(self, kind, amount):
-        """Provided: appends one line to the transaction history.
-        Call it from deposit() and withdraw()."""
+        """Given: appends one line to the transaction history."""
         self.history.append({"kind": kind, "amount": amount,
                              "balance": self._balance})
 
     def __str__(self):
-        """TODO 5: f"{self.owner}: ${self._balance:.2f}" """
+        """TODO 3: friendly, like "Alice: $150.00"."""
         print("TODO: implement Account.__str__()")
         return f"<Account {self.owner!r}>"
 
     def __repr__(self):
-        """TODO 5: something like Account(owner='Alice', balance=150.00)"""
+        """TODO 3: for debugging, like Account(owner='Alice', balance=150.00)."""
         print("TODO: implement Account.__repr__()")
         return f"Account({self.owner!r})"
 
     def __eq__(self, other):
-        """
-        TODO 5: two accounts are equal when owner and balance match.
-        Hint: if not isinstance(other, Account): return NotImplemented
-        """
+        """TODO 3: equal when owner AND balance match."""
         print("TODO: implement Account.__eq__()")
         return self is other
 
@@ -134,10 +100,7 @@ class SavingsAccount(Account):
     interest_rate = 0.03  # class variable: 3 percent for every savings account
 
     def add_interest(self):
-        """
-        TODO 6: interest = self._balance * self.interest_rate; add it to
-        the balance, record it as "interest" and return the interest.
-        """
+        """TODO 4: add balance * interest_rate, record it, return it."""
         print("TODO: implement SavingsAccount.add_interest()")
         return 0.0
 
@@ -149,28 +112,22 @@ class Bank:
         self.accounts = {}  # "alice" -> Account(...)
 
     def add_account(self, account):
-        """
-        TODO 7: store the account in self.accounts using the lowercased
-        owner name as the key. Return the account.
-        """
+        """TODO 4: store the account under its lowercased owner name."""
         print("TODO: implement Bank.add_account()")
 
     def get_account(self, name):
-        """
-        TODO 7: return the account for `name`, or raise
-        KeyError(f"No account for '{name}'.") when it is missing.
-        """
+        """TODO 4: return the account, or raise KeyError with a nice
+        message when it is missing."""
         print("TODO: implement Bank.get_account()")
         return None
 
     def total_holdings(self):
-        """TODO 7: the sum of every account's balance."""
+        """TODO 4: the sum of every account's balance."""
         print("TODO: implement Bank.total_holdings()")
         return 0.0
 
     def __len__(self):
-        """TODO 7: len(bank) -> how many accounts the bank manages."""
-        print("TODO: implement Bank.__len__()")
+        """TODO 4: len(bank) -> how many accounts the bank manages."""
         return len(self.accounts)
 
 
@@ -206,7 +163,8 @@ def main():
     print("   Bob earns interest ->", bob.add_interest())
 
     print("\n5) equality compares owner AND balance:")
-    print("   alice == Account('Alice', 150) ->", alice == Account("Alice", 150))
+    print("   alice == Account('Alice', 150) ->",
+          alice == Account("Alice", 150))
 
     print("\n6) bank totals:")
     print("   total holdings ->", bank.total_holdings())

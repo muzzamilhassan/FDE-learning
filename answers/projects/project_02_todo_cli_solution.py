@@ -1,12 +1,10 @@
 """
 Solution for Project 02 - Todo List CLI.
 
-Run it with:
+Same functions and demo as the starter in 99_projects/, fully
+implemented. The list is saved to todos.json next to this file, so
+it survives every restart. Run it with:
     python answers/projects/project_02_todo_cli_solution.py
-
-Tasks are stored as a JSON list next to this file (todos.json),
-so your list survives every restart. Requires Python 3.10+
-for the match statement.
 """
 
 import json
@@ -43,7 +41,7 @@ def save_tasks(tasks):
 
 
 def next_id(tasks):
-    """One higher than the biggest id in use (1 for an empty list)."""
+    """One more than the biggest id in use (1 when empty)."""
     return max((task["id"] for task in tasks), default=0) + 1
 
 
@@ -72,7 +70,7 @@ def ask_task_id(tasks, action):
 
 
 def add_task(tasks):
-    """Append a new {'id', 'title', 'done'} dict."""
+    """Ask for a title and append {"id", "title", "done": False}."""
     title = ask("What needs doing? ")
     if title is None or not title.strip():
         print("  Empty task -- nothing added.")
@@ -83,32 +81,28 @@ def add_task(tasks):
 
 
 def list_tasks(tasks):
-    """Print every task as '[x] #1 Buy milk'."""
+    """Print every task as "[x] #1 Buy milk" (or "[ ]" when not done)."""
     if not tasks:
         print("  Nothing to do -- enjoy the quiet!")
         return
-    print()
     for task in tasks:
         mark = "x" if task["done"] else " "
         print(f"  [{mark}] #{task['id']} {task['title']}")
     done_count = sum(1 for task in tasks if task["done"])
-    print(f"\n  {done_count}/{len(tasks)} done\n")
+    print(f"  ({done_count}/{len(tasks)} done)")
 
 
 def complete_task(tasks):
-    """Mark one task as done."""
+    """Ask for an id and set that task's "done" to True."""
     task = ask_task_id(tasks, "complete")
     if task is None:
         return
-    if task["done"]:
-        print(f"  #{task['id']} was already done.")
-    else:
-        task["done"] = True
-        print(f"  Nice! '#{task['title']}' is done.")
+    task["done"] = True
+    print(f"  Nice! '#{task['title']}' is done.")
 
 
 def delete_task(tasks):
-    """Remove one task from the list."""
+    """Ask for an id and remove that task from the list."""
     task = ask_task_id(tasks, "delete")
     if task is None:
         return
@@ -116,8 +110,19 @@ def delete_task(tasks):
     print(f"  Deleted #{task['id']}: {task['title']}")
 
 
+def show_menu():
+    print("\n" + "=" * 30)
+    print("  TODO LIST")
+    print("=" * 30)
+    print("  add      - new task")
+    print("  list     - show all tasks")
+    print("  complete - mark a task done")
+    print("  delete   - remove a task")
+    print("  quit     - save and exit")
+
+
 def handle(choice, tasks):
-    """Run one menu command. Returns False when it is time to quit."""
+    """Runs one menu command. Returns False when the user quits."""
     match choice:
         case "add" | "a":
             add_task(tasks)
@@ -130,20 +135,8 @@ def handle(choice, tasks):
         case "quit" | "q":
             return False
         case _:
-            print(f"  Unknown option: {choice!r} (try 'add' or 'quit')")
+            print(f"Unknown option: {choice!r} (try 'add' or 'quit')")
     return True
-
-
-MENU = """
-==============================
-  TODO LIST
-==============================
-  add      - new task
-  list     - show tasks
-  complete - mark a task done
-  delete   - remove a task
-  quit     - save and exit
-"""
 
 
 def main():
@@ -153,14 +146,14 @@ def main():
 
     running = True
     while running:
-        print(MENU)
+        show_menu()
         choice = ask("Choose an option: ")
         if choice is None:  # input closed -> save and quit politely
             choice = "quit"
         running = handle(choice.strip().lower(), tasks)
 
     save_tasks(tasks)
-    print(f"Saved {len(tasks)} task(s) to {DATA_FILE.name}. Bye!")
+    print(f"Saved {len(tasks)} task(s). Bye!")
 
 
 if __name__ == "__main__":

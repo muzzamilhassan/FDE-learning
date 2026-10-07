@@ -1,19 +1,15 @@
 """
 Solution for Project 05 - Sales Data Analyzer (capstone).
 
+Same dataclass, decorator, generator and stats as the starter in
+99_projects/, fully implemented, plus the print_report stretch.
+The sample CSV is created, used and cleaned up on every run.
 Run it with:
     python answers/projects/project_05_sales_analyzer_solution.py
-
-On the first run it generates 99_projects/sample_data/sales.csv
-(50 rows); later runs reuse that file. Then it prints a small
-report: total revenue, revenue per category, best-selling product,
-top 3 sales and the average order value -- plus a bonus section
-that fetches pretend exchange rates concurrently with asyncio.gather.
 """
 
 from __future__ import annotations
 
-import asyncio
 import csv
 import random
 import time
@@ -23,8 +19,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Iterator
 
-ROOT = Path(__file__).resolve().parents[2]  # answers/projects/ -> repo root
-DATA_DIR = ROOT / "99_projects" / "sample_data"
+DATA_DIR = Path(__file__).parent / "sample_data"
 SALES_FILE = DATA_DIR / "sales.csv"
 
 PRODUCTS: list[tuple[str, str, float]] = [
@@ -40,7 +35,7 @@ PRODUCTS: list[tuple[str, str, float]] = [
 
 
 def timing(func):
-    """Decorator that reports how long the call took."""
+    """Decorator: time the call, print it, return the result."""
     def wrapper(*args, **kwargs):
         start = time.perf_counter()
         result = func(*args, **kwargs)
@@ -61,35 +56,37 @@ class Sale:
 
     @property
     def revenue(self) -> float:
+        """Money this one row brought in."""
         return self.quantity * self.unit_price
 
 
 def generate_csv(rows: int = 50, path: Path = SALES_FILE) -> None:
-    """Create the sample CSV once; later runs keep the same data."""
+    """Create the sample CSV (seeded, so every run gets the same data)."""
     if path.exists():
         print(f"  {path.name} already exists -- reusing it.")
         return
     path.parent.mkdir(parents=True, exist_ok=True)
+    rng = random.Random(42)
     today = date.today()
     with path.open("w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
         writer.writerow(["date", "product", "category", "quantity",
                          "unit_price"])
         for _ in range(rows):
-            product, category, price = random.choice(PRODUCTS)
-            day = today - timedelta(days=random.randint(0, 59))
+            product, category, price = rng.choice(PRODUCTS)
+            day = today - timedelta(days=rng.randint(0, 59))
             writer.writerow([
                 day.isoformat(),
                 product,
                 category,
-                random.randint(1, 5),
+                rng.randint(1, 5),
                 f"{price:.2f}",
             ])
     print(f"  Generated {rows} rows in {path}.")
 
 
 def read_sales(path: Path = SALES_FILE) -> Iterator[Sale]:
-    """Lazy generator: yield one Sale at a time, never the whole file."""
+    """Generator: yield one Sale at a time, never the whole file."""
     with path.open("r", newline="", encoding="utf-8") as f:
         for row in csv.DictReader(f):
             yield Sale(
@@ -134,25 +131,8 @@ def average_order_value(sales: list[Sale]) -> float:
     return sum(sale.revenue for sale in sales) / len(sales)
 
 
-# ---------------------------------------------------------------- bonus --
-async def fetch_rate(currency: str, rate: float, delay: float):
-    """Pretend to call a slow exchange-rate API."""
-    await asyncio.sleep(delay)
-    return currency, rate
-
-
-async def currency_board(total: float) -> list[tuple[str, float]]:
-    """Fetch three 'APIs' at the same time with asyncio.gather."""
-    rates = await asyncio.gather(
-        fetch_rate("EUR", 0.92, 0.05),
-        fetch_rate("GBP", 0.79, 0.03),
-        fetch_rate("JPY", 155.0, 0.04),
-    )
-    return [(currency, total * rate) for currency, rate in rates]
-
-
-# ----------------------------------------------------------------- main --
 def print_report(sales: list[Sale]) -> None:
+    """The tidy report the founders asked for."""
     revenue = total_revenue(sales)
     best_product, best_units = best_selling_product(sales)
 
@@ -177,28 +157,29 @@ def print_report(sales: list[Sale]) -> None:
               f"   ${sale.revenue:,.2f}")
 
 
-def main() -> None:
+def clean_up():
+    """Delete the sample file, so every run regenerates it."""
+    if SALES_FILE.exists():
+        SALES_FILE.unlink()
+    if DATA_DIR.exists() and not any(DATA_DIR.iterdir()):
+        DATA_DIR.rmdir()
+
+
+def main():
     print("SALES ANALYZER -- solution")
 
     print("\nStep 1: data file")
     generate_csv()
 
     print("\nStep 2: reading rows lazily")
-    started = time.perf_counter()
     sales = list(read_sales())  # a generator can be walked only once
-    print(f"  Loaded {len(sales)} rows in "
-          f"{time.perf_counter() - started:.4f}s.")
-    if not sales:
-        print(f"  No data at {SALES_FILE} -- delete it and rerun.")
-        return
+    print(f"  Loaded {len(sales)} row(s).")
 
     print("\nStep 3: the report")
     print_report(sales)
 
-    print("\nBonus: exchange rates fetched concurrently (asyncio.gather)")
-    revenue = total_revenue(sales)
-    for currency, amount in asyncio.run(currency_board(revenue)):
-        print(f"    {revenue:>12,.2f} USD = {amount:>13,.2f} {currency}")
+    clean_up()
+    print("\n(sample file cleaned up -- every run starts fresh)")
 
 
 if __name__ == "__main__":

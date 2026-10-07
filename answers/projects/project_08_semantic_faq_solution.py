@@ -1,14 +1,10 @@
 """
 Solution for Project 08 - Semantic FAQ Search + RAG Answer.
 
-Run it with:
+Same functions and demo as the starter in 99_projects/, fully
+implemented. 100% offline and keyless: the LLM call exists only as
+the commented shape in compose_answer(). Run it with:
     python answers/projects/project_08_semantic_faq_solution.py
-
-Builds a toy bag-of-words embedding (numpy) over 8 FAQ articles about
-the fictional NimbusNote app, ranks documents against a query with
-cosine similarity, prints the prompt that WOULD go to a real LLM, and
-composes clearly-labeled simulated answers. 100% offline and keyless:
-the LLM call exists only as a commented-out real shape.
 """
 
 from __future__ import annotations
@@ -55,15 +51,15 @@ DEMO_QUERIES = [
 
 
 def tokenize(text: str) -> list[str]:
-    """Task 1: lowercase words and numbers only -- no punctuation."""
+    """Given: lowercase, keep runs of letters/digits, drop punctuation."""
     return re.findall(r"[a-z0-9]+", text.lower())
 
 
 def build_vectorizer(docs: list[dict[str, str]]) -> tuple[dict[str, int], np.ndarray]:
-    """Task 2: the vocabulary + one count row per document.
+    """The vocabulary + one count row per document.
 
-    Sorted set -> deterministic column order, so the vocab (and the
-    vectors) come out identical on every machine.
+    Sorted set -> deterministic column order, so the vectors come out
+    identical on every machine.
     """
     words = sorted({token for doc in docs for token in tokenize(doc["text"])})
     vocab = {word: column for column, word in enumerate(words)}
@@ -75,11 +71,7 @@ def build_vectorizer(docs: list[dict[str, str]]) -> tuple[dict[str, int], np.nda
 
 
 def cosine_similarity(a: np.ndarray, b: np.ndarray) -> float:
-    """Task 3: the angle between two vectors, as a -1..1 score.
-
-    Zero-norm guard first: an all-zero vector (no overlap at all)
-    would otherwise divide by 0.0.
-    """
+    """The angle between two vectors, as a 0..1 overlap score here."""
     denominator = np.linalg.norm(a) * np.linalg.norm(b)
     if denominator == 0.0:
         return 0.0
@@ -87,11 +79,7 @@ def cosine_similarity(a: np.ndarray, b: np.ndarray) -> float:
 
 
 def vectorize_query(query: str, vocab: dict[str, int]) -> np.ndarray:
-    """Task 4: the query in the SAME vector space as the documents.
-
-    Words outside the vocabulary are ignored -- a toy embedding's
-    biggest weakness (real embeddings generalize to unseen words).
-    """
+    """The query in the SAME vector space as the documents."""
     vector = np.zeros(len(vocab), dtype=float)
     for token in tokenize(query):
         if token in vocab:
@@ -101,7 +89,7 @@ def vectorize_query(query: str, vocab: dict[str, int]) -> np.ndarray:
 
 def search(query: str, docs: list[dict], vocab: dict[str, int],
            matrix: np.ndarray, k: int = 2) -> list[tuple[float, dict]]:
-    """Task 5: score every doc, sort best first, keep the top k."""
+    """Score every doc, sort best first, keep the top k."""
     query_vec = vectorize_query(query, vocab)
     scored = [(cosine_similarity(query_vec, matrix[row]), doc)
               for row, doc in enumerate(docs)]
@@ -110,10 +98,10 @@ def search(query: str, docs: list[dict], vocab: dict[str, int],
 
 
 def build_prompt(query: str, results: list[tuple[float, dict]]) -> str:
-    """Task 6: the exact string a real LLM would receive.
+    """The exact string a real LLM would receive.
 
-    Everything the model will "know" about NimbusNote lives in here.
-    Instructions first, then numbered context, then the question.
+    Everything the model "knows" lives in this string: instructions
+    first, then numbered context, then the question.
     """
     blocks = [f"[{position}] ({doc['id']}) {doc['text']}"
               for position, (_, doc) in enumerate(results, start=1)]
@@ -130,25 +118,8 @@ def build_prompt(query: str, results: list[tuple[float, dict]]) -> str:
 
 
 def compose_answer(query: str, results: list[tuple[float, dict]]) -> str:
-    """Task 7: the SIMULATED LLM -- this body is what the real call replaces.
-
-    The real thing (module 16) is exactly this, no more:
-
-        import anthropic          # pip install anthropic -- needs a key
-        client = anthropic.Anthropic()
-        response = client.messages.create(
-            model="claude-opus-5-5",
-            max_tokens=1024,
-            system="You are the NimbusNote support assistant. Answer using "
-                   "only the provided context; if it is not enough, say so.",
-            messages=[{"role": "user",
-                       "content": build_prompt(query, results)}],
-        )
-        return next(b.text for b in response.content if b.type == "text")
-
-    The simulated version: best doc's title + first sentence, plus the
-    runner-up as related reading. Zero-score retrieval gets a refusal.
-    """
+    """The SIMULATED LLM: title + first sentence of the top doc, plus
+    the runner-up as related reading. (The real call is in the starter.)"""
     if not results or results[0][0] == 0.0:
         return ("[SIMULATED LLM] I could not find a matching FAQ article -- "
                 "escalating this to a human colleague.")
@@ -162,26 +133,26 @@ def compose_answer(query: str, results: list[tuple[float, dict]]) -> str:
 
 
 def main() -> None:
-    print("SEMANTIC FAQ SEARCH + RAG ANSWER -- solution")
+    print("=" * 58)
+    print("  SEMANTIC FAQ SEARCH + RAG ANSWER -- solution")
+    print("=" * 58)
 
     vocab, matrix = build_vectorizer(FAQ_DOCS)
     print(f"  knowledge base: {len(FAQ_DOCS)} docs, "
           f"{len(vocab)} unique words -> matrix {matrix.shape}")
 
     for number, query in enumerate(DEMO_QUERIES, start=1):
-        print(f"\n{'=' * 58}\nQuery {number}: {query}\n{'=' * 58}")
+        print(f"\nQuery {number}: {query}")
         results = search(query, FAQ_DOCS, vocab, matrix, k=2)
-        print("\nRetrieved (cosine similarity):")
+        print("  retrieved (cosine similarity):")
         for score, doc in results:
-            print(f"  {score:.3f}  {doc['id']:<14} ({doc['title']})")
+            print(f"    {score:.3f}  {doc['id']:<14} ({doc['title']})")
         if number == 1:
-            print("\nThe prompt that would go to the real LLM:")
-            print(indent(build_prompt(query, results), "  | "))
-        print("\n" + compose_answer(query, results).replace("\n", "\n"))
+            print("\n  --- the prompt that would go to the real LLM ---")
+            print(indent(build_prompt(query, results), "  "))
+        print("\n  " + compose_answer(query, results).replace("\n", "\n  "))
 
-    print("\nLast query retrieved security AND refund docs from one question")
-    print("-- that only works because the question and the docs share words.")
-    print("Swap the toy vectors for real embeddings later: same pipeline.")
+    print("\nThat is RAG: retrieve first, answer only from what you retrieved.")
 
 
 if __name__ == "__main__":
