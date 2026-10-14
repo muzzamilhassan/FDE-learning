@@ -1,9 +1,0 @@
-# Python for AI - install with:  pip install -r requirements.txt
-# Modules 01-12 of the course need nothing installed - pure Python.
-
-numpy>=2.0          # 13_numpy - arrays and fast math
-pandas>=2.2         # 14_pandas - tables of data, loading and cleaning
-scikit-learn>=1.5   # 15_ml_sklearn - your first machine learning models
-
-# Optional: only module 16 uses this, and only once you have an API key.
-anthropic>=0.40

@@ -1,0 +1,2 @@
+I am learing python.
+Python can work with files.

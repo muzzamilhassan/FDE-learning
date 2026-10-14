@@ -1,4 +1,0 @@
-# Practice packages for the venv lesson only - modules 01-12 of the course need nothing installed.
-requests>=2.31.0
-python-dotenv>=1.0.0
-pytest>=8.0.0
